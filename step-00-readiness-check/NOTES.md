@@ -16,3 +16,8 @@ Tool versions (from the last check):
 | SQL basics | Pass | The AI Agent Factory, sections 19.2 and 19.3: tables, primary and foreign keys, `JOIN`, `GROUP BY` and `SUM`. |
 | Keeping secrets safe | Pass | The AI Agent Factory, sections 14.7 and 17.8 and field guide F0, F1 and F6: local and deployed secrets, `.dev.vars`, and Wrangler secrets. |
 | Working with Claude in a Claude project | Pass | The AI Agent Factory, sections 12.1, 12.3, 12.6, 12.8 and 16.1: coding agents, plans and permissions, threads, Claude projects and skills. |
+
+Reflection:
+- What I learned: I refreshed the basics I’ll use throughout this bootcamp: Git and the terminal, TypeScript, APIs, SQL, keeping secrets safe, and working with Claude in a project.
+- What was hard and how I got past it: The HTTP, JSON and APIs references took the most effort to understand. I worked through the linked pages again and focused on how requests, JSON bodies, status codes and Bearer authorization fit together.
+- What I will learn next on my own: I’ll keep practicing all seven skills as I build, and spend more time on whichever area I find challenging.
