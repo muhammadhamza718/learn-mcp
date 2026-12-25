@@ -1,8 +1,9 @@
 import path from "node:path";
 import { Client } from "pg";
-import { assertSafeDatabaseBranch } from "../db/branch-guard.ts";
+import { assertConnectedDatabaseBranch, assertSafeDatabaseBranch } from "../db/branch-guard.ts";
 import { readMigrationFiles } from "../db/files.ts";
 import { applyMigrations } from "../db/runner.ts";
+import { configureSessionTimeouts } from "../db/session.ts";
 import { TEST_BRANCH_MARKER } from "./constants.ts";
 import { normalizedEndpoint, readEnvFile, requireEnv } from "./test-env.ts";
 
@@ -56,6 +57,13 @@ export default async function setup(): Promise<void> {
       const code = (error as { code?: string }).code ?? "unknown";
       throw new Error(`Could not connect to the test database (${code}). Check ${ENV_FILE}.`);
     }
+
+    await configureSessionTimeouts(client);
+    await assertConnectedDatabaseBranch(client, {
+      env,
+      mode: "test",
+      connectionString: direct,
+    });
 
     // The test branch belongs to the test run, so its schemas are rebuilt each run.
     await client.query(`

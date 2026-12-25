@@ -199,6 +199,41 @@ describe("applyMigrations", () => {
     });
   });
 
+  it("rejects a new migration that sorts before an already-applied one", async () => {
+    const tracking = fixtureSchema("track");
+    const data = fixtureSchema("data");
+    const createItems: Migration = {
+      name: "0002_create_items.sql",
+      sql: `CREATE SCHEMA "${data}";
+            CREATE TABLE "${data}".items (id integer PRIMARY KEY);`,
+    };
+    const late: Migration = {
+      name: "0001_late.sql",
+      sql: `CREATE TABLE "${data}".late (id integer PRIMARY KEY);`,
+    };
+
+    await withClient(async (client) => {
+      try {
+        await applyMigrations(client, [createItems], { trackingSchema: tracking });
+        await expect(
+          applyMigrations(client, [late, createItems], { trackingSchema: tracking }),
+        ).rejects.toThrow(/sorts before already-applied migration 0002_create_items\.sql/);
+
+        const tracked = await client.query<{ name: string }>(
+          `SELECT name FROM "${tracking}".schema_migrations ORDER BY name`,
+        );
+        expect(tracked.rows.map((row) => row.name)).toEqual(["0002_create_items.sql"]);
+        const lateTable = await client.query<{ table_name: string | null }>(
+          "SELECT to_regclass($1) AS table_name",
+          [`"${data}".late`],
+        );
+        expect(lateTable.rows[0]?.table_name).toBeNull();
+      } finally {
+        await dropFixtureSchemas(client);
+      }
+    });
+  });
+
   it("rejects badly named, duplicate, or ambiguous migrations before touching the database", async () => {
     await withClient(async (client) => {
       await expect(

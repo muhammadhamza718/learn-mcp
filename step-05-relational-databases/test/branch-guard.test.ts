@@ -1,5 +1,17 @@
+import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
-import { assertSafeDatabaseBranch } from "../db/branch-guard";
+import {
+  assertConnectedDatabaseBranch,
+  assertSafeDatabaseBranch,
+} from "../db/branch-guard";
+
+function fakeClient(branchId: string | null, endpointId: string | null): Pick<Client, "query"> {
+  return {
+    query: async () => ({
+      rows: [{ branch_id: branchId, endpoint_id: endpointId }],
+    }),
+  } as unknown as Pick<Client, "query">;
+}
 
 describe("assertSafeDatabaseBranch", () => {
   it("allows step-05 dev branches", () => {
@@ -62,5 +74,69 @@ describe("assertSafeDatabaseBranch", () => {
     expect(() =>
       assertSafeDatabaseBranch({ env: { TEST_BRANCH_NAME: "step-05-dev" }, mode: "test" }),
     ).toThrow(/TEST_BRANCH_NAME/);
+  });
+});
+
+describe("assertConnectedDatabaseBranch", () => {
+  const url = "postgresql://user:pass@ep-good-123-pooler.us-east-2.aws.neon.tech/neondb";
+
+  it("accepts a live connection whose branch id and endpoint match the env file", async () => {
+    const branch = await assertConnectedDatabaseBranch(fakeClient("br-good", "ep-good-123"), {
+      env: { NEON_BRANCH: "step-05-dev", NEON_BRANCH_ID: "br-good" },
+      mode: "dev",
+      connectionString: url,
+    });
+    expect(branch).toBe("step-05-dev");
+  });
+
+  it("refuses a connection to a different branch than NEON_BRANCH_ID", async () => {
+    await expect(
+      assertConnectedDatabaseBranch(fakeClient("br-production", "ep-good-123"), {
+        env: { NEON_BRANCH: "step-05-dev", NEON_BRANCH_ID: "br-good" },
+        mode: "dev",
+        connectionString: url,
+      }),
+    ).rejects.toThrow(/connection is to Neon branch br-production/);
+  });
+
+  it("refuses a non-Neon connection, missing branch id, and mismatched endpoint", async () => {
+    await expect(
+      assertConnectedDatabaseBranch(fakeClient(null, null), {
+        env: { NEON_BRANCH: "step-05-dev", NEON_BRANCH_ID: "br-good" },
+        mode: "dev",
+        connectionString: url,
+      }),
+    ).rejects.toThrow(/did not report a Neon branch id/);
+    await expect(
+      assertConnectedDatabaseBranch(fakeClient("br-good", "ep-good-123"), {
+        env: { NEON_BRANCH: "step-05-dev" },
+        mode: "dev",
+        connectionString: url,
+      }),
+    ).rejects.toThrow(/NEON_BRANCH_ID is not set/);
+    await expect(
+      assertConnectedDatabaseBranch(fakeClient("br-good", "ep-other-999"), {
+        env: { NEON_BRANCH: "step-05-dev", NEON_BRANCH_ID: "br-good" },
+        mode: "dev",
+        connectionString: url,
+      }),
+    ).rejects.toThrow(/endpoint does not match/);
+  });
+
+  it("checks TEST_BRANCH_ID for the test branch", async () => {
+    await expect(
+      assertConnectedDatabaseBranch(fakeClient("br-test", "ep-good-123"), {
+        env: { TEST_BRANCH_NAME: "step-05-test", TEST_BRANCH_ID: "br-test" },
+        mode: "test",
+        connectionString: url,
+      }),
+    ).resolves.toBe("step-05-test");
+    await expect(
+      assertConnectedDatabaseBranch(fakeClient("br-other", "ep-good-123"), {
+        env: { TEST_BRANCH_NAME: "step-05-test", TEST_BRANCH_ID: "br-test" },
+        mode: "test",
+        connectionString: url,
+      }),
+    ).rejects.toThrow(/connection is to Neon branch br-other, but TEST_BRANCH_ID is br-test/);
   });
 });

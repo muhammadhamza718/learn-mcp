@@ -1,6 +1,7 @@
 import { Client } from "pg";
-import { assertSafeDatabaseBranch } from "../db/branch-guard.ts";
+import { assertConnectedDatabaseBranch, assertSafeDatabaseBranch } from "../db/branch-guard.ts";
 import { seedCompanyFromDemo } from "../db/seed.ts";
+import { configureSessionTimeouts } from "../db/session.ts";
 
 function readOption(args: string[], flag: string): string | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -14,11 +15,14 @@ function readOption(args: string[], flag: string): string | undefined {
 const args = process.argv.slice(2);
 const orgArg = readOption(args, "--org") ?? "";
 const allowBranch = readOption(args, "--allow-branch");
+const replace = args.includes("--replace");
 const connectionString = process.env.DATABASE_URL_UNPOOLED;
+const usage =
+  "Usage: npm run db:seed -- --org <orgId> [--replace] [--allow-branch <branch>]";
 
 async function main(): Promise<void> {
   if (!orgArg.trim()) {
-    console.error("Usage: npm run db:seed -- --org <orgId>");
+    console.error(usage);
     process.exitCode = 1;
     return;
   }
@@ -56,7 +60,15 @@ async function main(): Promise<void> {
       return;
     }
 
-    const result = await seedCompanyFromDemo(client, orgArg);
+    await configureSessionTimeouts(client);
+    await assertConnectedDatabaseBranch(client, {
+      env: process.env,
+      mode: "dev",
+      allowBranch,
+      connectionString,
+    });
+
+    const result = await seedCompanyFromDemo(client, orgArg, { replace });
     console.log(
       `Seeded org "${result.targetOrgId}": copied ${result.flatSalesRowsCopied} flat sales, ` +
         `${result.customersCopied} customers, ${result.categoriesCopied} categories, ` +

@@ -1,6 +1,7 @@
 import { Client, type QueryResultRow } from "pg";
-import { assertSafeDatabaseBranch } from "../db/branch-guard.ts";
+import { assertConnectedDatabaseBranch, assertSafeDatabaseBranch } from "../db/branch-guard.ts";
 import { DEMO_ORG_ID } from "../db/seed.ts";
+import { configureSessionTimeouts } from "../db/session.ts";
 
 const connectionString = process.env.DATABASE_URL_UNPOOLED;
 
@@ -461,6 +462,12 @@ async function run(): Promise<void> {
       process.exitCode = 1;
       return;
     }
+    await configureSessionTimeouts(client);
+    await assertConnectedDatabaseBranch(client, {
+      env: process.env,
+      mode: "dev",
+      connectionString,
+    });
     await main(client);
   } catch (error) {
     console.error(error instanceof Error ? error.message : "Anomaly demo failed.");

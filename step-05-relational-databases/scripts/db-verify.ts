@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
-import { assertSafeDatabaseBranch } from "../db/branch-guard.ts";
+import { assertConnectedDatabaseBranch, assertSafeDatabaseBranch } from "../db/branch-guard.ts";
 import { DEMO_ORG_ID } from "../db/seed.ts";
+import { configureSessionTimeouts } from "../db/session.ts";
 
 const connectionString = process.env.DATABASE_URL_UNPOOLED;
 
@@ -590,13 +591,13 @@ async function main(client: Client, branch: string): Promise<void> {
     }
 
     const checkRules: Array<[RegExp, string]> = [
-      [/_org_id_check$/, "length(org_id) > 0"],
-      [/_order_id_check$/, "length(order_id) > 0"],
-      [/_customer_name_check$/, "length(customer_name) > 0"],
-      [/_customer_email_check$/, "length(customer_email) > 0"],
-      [/_customer_city_check$/, "length(customer_city) > 0"],
-      [/_product_name_check$/, "length(product_name) > 0"],
-      [/_category_name_check$/, "length(category_name) > 0"],
+      [/_org_id_check$/, "~ '[^[:space:]]'"],
+      [/_order_id_check$/, "~ '[^[:space:]]'"],
+      [/_customer_name_check$/, "~ '[^[:space:]]'"],
+      [/_customer_email_check$/, "~ '[^[:space:]]'"],
+      [/_customer_city_check$/, "~ '[^[:space:]]'"],
+      [/_product_name_check$/, "~ '[^[:space:]]'"],
+      [/_category_name_check$/, "~ '[^[:space:]]'"],
       [/_quantity_check$/, "quantity > 0"],
       [/_unit_price_check$/, "unit_price >= "],
     ];
@@ -609,12 +610,12 @@ async function main(client: Client, branch: string): Promise<void> {
       assert(def.includes(rule[1]), `${row.conname} should enforce ${rule[1]} (got ${def})`);
     }
 
-    return "27 constraints: 5 composite PKs, 4 composite FKs, 3 composite UNIQUEs, 15 CHECKs; every key includes org_id";
+    return "27 constraints: 5 composite PKs, 4 composite FKs, 3 composite UNIQUEs, 15 CHECKs (text checks reject blank values); every key includes org_id";
   });
 
   await check("normalized indexes", async () => {
-    const indexes = await client.query<{ indexname: string }>(
-      `SELECT indexname
+    const indexes = await client.query<{ indexname: string; indexdef: string }>(
+      `SELECT indexname, indexdef
        FROM pg_indexes
        WHERE schemaname = 'public'
          AND tablename IN ('customers', 'categories', 'products', 'orders', 'order_items')
@@ -627,15 +628,37 @@ async function main(client: Client, branch: string): Promise<void> {
         "categories_org_id_category_name_key",
         "categories_pkey",
         "customers_org_id_customer_email_key",
+        "customers_org_id_lower_customer_email_key",
         "customers_pkey",
+        "order_items_org_id_product_id_idx",
         "order_items_pkey",
+        "orders_org_id_customer_id_idx",
+        "orders_org_id_order_date_idx",
         "orders_pkey",
+        "products_org_id_category_id_idx",
         "products_org_id_product_name_key",
         "products_pkey",
       ].sort(),
       "normalized indexes",
     );
-    return "8 indexes (5 PKs + 3 UNIQUE constraints)";
+    const definitions = new Map(indexes.rows.map((row) => [row.indexname, row.indexdef]));
+    const expectedFragments: Array<[string, string[]]> = [
+      ["orders_org_id_customer_id_idx", ["org_id", "customer_id"]],
+      ["orders_org_id_order_date_idx", ["org_id", "order_date"]],
+      ["products_org_id_category_id_idx", ["org_id", "category_id"]],
+      ["order_items_org_id_product_id_idx", ["org_id", "product_id"]],
+      ["customers_org_id_lower_customer_email_key", ["org_id", "lower"]],
+    ];
+    for (const [indexname, fragments] of expectedFragments) {
+      const def = definitions.get(indexname) ?? "";
+      for (const fragment of fragments) {
+        assert(
+          def.includes(fragment),
+          `${indexname} definition should include ${fragment} (got ${def})`,
+        );
+      }
+    }
+    return "13 indexes (5 PKs + 3 UNIQUE constraints + 1 case-insensitive email unique index + 4 FK supporting/date indexes)";
   });
 
   await check("normalized dataset", async () => {
@@ -959,6 +982,13 @@ async function run(): Promise<void> {
       process.exitCode = 1;
       return;
     }
+    await configureSessionTimeouts(client);
+    await assertConnectedDatabaseBranch(client, {
+      env: process.env,
+      mode: "dev",
+      allowBranch: readOption(process.argv.slice(2), "--allow-branch"),
+      connectionString,
+    });
     await main(client, branch);
     const failed = results.filter((result) => !result.ok).length;
     console.log(`\n${results.length - failed} check(s) passed, ${failed} failed.`);

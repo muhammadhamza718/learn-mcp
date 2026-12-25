@@ -115,8 +115,9 @@ describe("seedCompanyFromDemo", () => {
 
     await withDirectClient(async (client) => {
       try {
-        // Stale leftovers for the target org in every table must be replaced,
-        // not duplicated.
+        // Stale leftovers for the target org in every table must not be
+        // overwritten without explicit replacement, and must be replaced (not
+        // duplicated) when replacement is requested.
         await client.query(
           `INSERT INTO staging.flat_sales
              (org_id, order_id, order_date, customer_name, customer_email, customer_city,
@@ -163,7 +164,17 @@ describe("seedCompanyFromDemo", () => {
           ordersCopied: 180,
           orderItemsCopied: 353,
         };
-        const first = await seedCompanyFromDemo(client, targetOrg);
+        await expect(seedCompanyFromDemo(client, targetOrg)).rejects.toThrow(/already has 6 row/);
+        expect(await tableCounts(client, targetOrg)).toEqual({
+          flat_sales: 1,
+          customers: 1,
+          categories: 1,
+          products: 1,
+          orders: 1,
+          order_items: 1,
+        });
+
+        const first = await seedCompanyFromDemo(client, targetOrg, { replace: true });
         expect(first).toEqual(expectedResult);
 
         const stale = await client.query<Record<string, number>>(
@@ -207,8 +218,13 @@ describe("seedCompanyFromDemo", () => {
         );
         expect(maya.rows).toEqual([{ customer_name: "Maya Patel", customer_city: "Denver" }]);
 
-        // A second run must leave the same exact copy, not duplicates.
-        const second = await seedCompanyFromDemo(client, targetOrg);
+        // A second run without --replace is refused; with --replace it leaves
+        // the same exact copy, not duplicates.
+        await expect(seedCompanyFromDemo(client, targetOrg)).rejects.toThrow(
+          /already has 956 row/,
+        );
+        expect(await tableCounts(client, targetOrg)).toEqual(expectedCounts);
+        const second = await seedCompanyFromDemo(client, targetOrg, { replace: true });
         expect(second).toEqual(expectedResult);
         expect(await tableCounts(client, targetOrg)).toEqual(expectedCounts);
         for (const { table, sql } of comparableTables) {
@@ -233,7 +249,7 @@ describe("seedCompanyFromDemo", () => {
         if (!cleaned) await cleanupTarget(client, targetOrg).catch(() => undefined);
       }
     });
-  });
+  }, 120_000);
 
   it("validates the target org ID and refuses the demo company", async () => {
     expect(() => validateTargetOrgId("")).toThrow(/required/);
@@ -241,9 +257,17 @@ describe("seedCompanyFromDemo", () => {
     expect(() => validateTargetOrgId(DEMO_ORG_ID)).toThrow(/demo company/);
     expect(() => validateTargetOrgId("x".repeat(129))).toThrow(/too long/);
     expect(validateTargetOrgId("  org_abc  ")).toBe("org_abc");
+    expect(validateTargetOrgId("Org-1.example_2")).toBe("Org-1.example_2");
+
+    for (const invalid of ["org bad", "org/bad", "../org", "-org", "org<script>"]) {
+      expect(() => validateTargetOrgId(invalid), invalid).toThrow(/must start with a letter or digit/);
+    }
 
     await withDirectClient(async (client) => {
       await expect(seedCompanyFromDemo(client, DEMO_ORG_ID)).rejects.toThrow(/demo company/);
+      await expect(seedCompanyFromDemo(client, "org bad")).rejects.toThrow(
+        /must start with a letter or digit/,
+      );
       expect(await tableCounts(client, DEMO_ORG_ID)).toEqual(expectedCounts);
     });
   });

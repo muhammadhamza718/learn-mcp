@@ -35,7 +35,8 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 function sortAndValidate(migrations: Migration[]): Migration[] {
-  const sorted = [...migrations].sort((a, b) => a.name.localeCompare(b.name));
+  // Compare code units, not locale rules, so the order is the same everywhere.
+  const sorted = [...migrations].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const names = new Set<string>();
   const prefixes = new Set<string>();
   for (const migration of sorted) {
@@ -77,22 +78,32 @@ export async function applyMigrations(
 
   await client.query("SELECT pg_advisory_lock($1::bigint)", [ADVISORY_LOCK_KEY]);
   try {
-    if (trackingSchema !== "public") {
-      await client.query(`CREATE SCHEMA IF NOT EXISTS "${trackingSchema}"`);
+    // Create the tracking schema and table in one transaction, while holding
+    // the advisory lock, so a failed setup leaves no half-created tracking state.
+    await client.query("BEGIN");
+    try {
+      if (trackingSchema !== "public") {
+        await client.query(`CREATE SCHEMA IF NOT EXISTS "${trackingSchema}"`);
+      }
+      await client.query(
+        `CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
+          name text PRIMARY KEY,
+          checksum text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )`,
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
     }
-    await client.query(
-      `CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
-        name text PRIMARY KEY,
-        checksum text NOT NULL,
-        applied_at timestamptz NOT NULL DEFAULT now()
-      )`,
-    );
 
     const recorded = await client.query<{ name: string; checksum: string }>(
       `SELECT name, checksum FROM ${qualifiedTable} ORDER BY name`,
     );
     const byName = new Map(sorted.map((migration) => [migration.name, migration]));
     const alreadyApplied = new Set<string>();
+    let highestAppliedName = "";
 
     // Validate every recorded migration before applying anything new.
     for (const row of recorded.rows) {
@@ -109,6 +120,20 @@ export async function applyMigrations(
         );
       }
       alreadyApplied.add(row.name);
+      if (row.name > highestAppliedName) highestAppliedName = row.name;
+    }
+
+    // A new migration must sort after every applied migration; inserting an
+    // older prefix later would run it out of order.
+    if (highestAppliedName) {
+      for (const migration of sorted) {
+        if (alreadyApplied.has(migration.name)) continue;
+        if (migration.name < highestAppliedName) {
+          throw new Error(
+            `New migration ${migration.name} sorts before already-applied migration ${highestAppliedName}. Add it after the latest applied number instead.`,
+          );
+        }
+      }
     }
 
     const applied: string[] = [];

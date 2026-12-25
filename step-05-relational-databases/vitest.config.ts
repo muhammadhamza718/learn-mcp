@@ -31,6 +31,9 @@ export default defineConfig({
     include: ["test/**/*.test.ts"],
     setupFiles: ["test/setup.ts"],
     globalSetup: ["test/global-setup.ts"],
+    // All test files share one remote Neon test branch; run files one at a
+    // time so seed/fixture data from one file cannot race another's assertions.
+    fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 30_000,
     provide: {

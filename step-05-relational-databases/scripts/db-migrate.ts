@@ -1,8 +1,9 @@
 import path from "node:path";
 import { Client } from "pg";
-import { assertSafeDatabaseBranch } from "../db/branch-guard.ts";
+import { assertConnectedDatabaseBranch, assertSafeDatabaseBranch } from "../db/branch-guard.ts";
 import { readMigrationFiles } from "../db/files.ts";
 import { applyMigrations } from "../db/runner.ts";
+import { configureSessionTimeouts } from "../db/session.ts";
 
 function readOption(args: string[], flag: string): string | undefined {
   for (let i = 0; i < args.length; i++) {
@@ -56,6 +57,14 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
+
+    await configureSessionTimeouts(client);
+    await assertConnectedDatabaseBranch(client, {
+      env: process.env,
+      mode: testMode ? "test" : "dev",
+      allowBranch,
+      connectionString,
+    });
 
     const migrationsDirectory = path.resolve(import.meta.dirname, "..", "db", "migrations");
     const migrations = await readMigrationFiles(migrationsDirectory);

@@ -592,6 +592,133 @@ describe("normalized 3NF sales schema (demo company)", () => {
     });
   }, 60_000);
 
+  it("indexes foreign keys and dates, and enforces whitespace and case-insensitive email rules", async () => {
+    const indexes = await queryDatabase<{ indexname: string; indexdef: string }>(
+      env.DATABASE_URL,
+      `SELECT indexname, indexdef
+       FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND tablename IN ('customers', 'categories', 'products', 'orders', 'order_items')
+       ORDER BY indexname`,
+    );
+    expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      "categories_org_id_category_name_key",
+      "categories_pkey",
+      "customers_org_id_customer_email_key",
+      "customers_org_id_lower_customer_email_key",
+      "customers_pkey",
+      "order_items_org_id_product_id_idx",
+      "order_items_pkey",
+      "orders_org_id_customer_id_idx",
+      "orders_org_id_order_date_idx",
+      "orders_pkey",
+      "products_org_id_category_id_idx",
+      "products_org_id_product_name_key",
+      "products_pkey",
+    ]);
+    const definitions = new Map(indexes.rows.map((row) => [row.indexname, row.indexdef]));
+    for (const [name, fragments] of [
+      ["orders_org_id_customer_id_idx", ["org_id", "customer_id"]],
+      ["orders_org_id_order_date_idx", ["org_id", "order_date"]],
+      ["products_org_id_category_id_idx", ["org_id", "category_id"]],
+      ["order_items_org_id_product_id_idx", ["org_id", "product_id"]],
+      ["customers_org_id_lower_customer_email_key", ["org_id", "lower"]],
+    ] as Array<[string, string[]]>) {
+      const def = definitions.get(name) ?? "";
+      for (const fragment of fragments) expect(def, `${name} definition`).toContain(fragment);
+    }
+
+    const otherOrg = `org_test_schema_${crypto.randomUUID()}`;
+    await withRolledBackClient(async (client) => {
+      const category = await client.query<{ id: string }>(
+        `INSERT INTO public.categories (org_id, category_name)
+         VALUES ($1, 'Office Supplies')
+         RETURNING category_id::text AS id`,
+        [otherOrg],
+      );
+      const customer = await client.query<{ id: string }>(
+        `INSERT INTO public.customers (org_id, customer_name, customer_email, customer_city)
+         VALUES ($1, 'Maya Patel', 'maya.patel@example.com', 'Denver')
+         RETURNING customer_id::text AS id`,
+        [otherOrg],
+      );
+      const product = await client.query<{ id: string }>(
+        `INSERT INTO public.products (org_id, product_name, category_id, unit_price)
+         VALUES ($1, 'Desk Organizer', $2, 18.00)
+         RETURNING product_id::text AS id`,
+        [otherOrg, category.rows[0]?.id],
+      );
+      const categoryId = category.rows[0]?.id;
+      const customerId = customer.rows[0]?.id;
+      const productId = product.rows[0]?.id;
+      expect(categoryId && customerId && productId).toBeTruthy();
+      await client.query("SAVEPOINT probe");
+
+      const whitespaceChecks: Array<[string, unknown[], string]> = [
+        [
+          `INSERT INTO public.categories (org_id, category_name) VALUES ($1, '   ')`,
+          [otherOrg],
+          "categories_category_name_check",
+        ],
+        [
+          `INSERT INTO public.categories (org_id, category_name) VALUES ('   ', 'Office Supplies')`,
+          [],
+          "categories_org_id_check",
+        ],
+        [
+          `INSERT INTO public.customers (org_id, customer_name, customer_email, customer_city)
+           VALUES ($1, E'\\t\\n', 'blank@example.com', 'Denver')`,
+          [otherOrg],
+          "customers_customer_name_check",
+        ],
+        [
+          `INSERT INTO public.customers (org_id, customer_name, customer_email, customer_city)
+           VALUES ($1, 'Blank Email', '   ', 'Denver')`,
+          [otherOrg],
+          "customers_customer_email_check",
+        ],
+        [
+          `INSERT INTO public.customers (org_id, customer_name, customer_email, customer_city)
+           VALUES ($1, 'Blank City', 'blank@example.com', '   ')`,
+          [otherOrg],
+          "customers_customer_city_check",
+        ],
+        [
+          `INSERT INTO public.products (org_id, product_name, category_id, unit_price)
+           VALUES ($1, '   ', $2, 1.00)`,
+          [otherOrg, categoryId],
+          "products_product_name_check",
+        ],
+        [
+          `INSERT INTO public.orders (org_id, order_id, order_date, customer_id)
+           VALUES ($1, '   ', DATE '2026-01-01', $2)`,
+          [otherOrg, customerId],
+          "orders_order_id_check",
+        ],
+        [
+          `INSERT INTO public.order_items (org_id, order_id, product_id, quantity, unit_price)
+           VALUES ($1, '   ', $2, 1, 18.00)`,
+          [otherOrg, productId],
+          "order_items_order_id_check",
+        ],
+      ];
+      for (const [sql, params, constraint] of whitespaceChecks) {
+        await expectSqlFailure(client, sql, params, {
+          code: "23514",
+          constraint,
+        });
+      }
+
+      await expectSqlFailure(
+        client,
+        `INSERT INTO public.customers (org_id, customer_name, customer_email, customer_city)
+         VALUES ($1, 'Maya Patel', 'Maya.Patel@Example.com', 'Denver')`,
+        [otherOrg],
+        { code: "23505", constraint: "customers_org_id_lower_customer_email_key" },
+      );
+    });
+  });
+
   it("keeps order_items.unit_price as a copy on purpose when the catalog price changes", async () => {
     await withRolledBackClient(async (client) => {
       const readProduct = async () => {
