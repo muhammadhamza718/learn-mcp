@@ -1,0 +1,41 @@
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+import { requireEnv, readEnvFile } from "./test/test-env.ts";
+
+const authMigrations = await readD1Migrations("./migrations");
+
+// Test runs use the dedicated Neon test branch, never the dev or production branch.
+const testEnv = readEnvFile(".env.test");
+const testDatabaseUrl = requireEnv(testEnv, "TEST_DATABASE_URL", ".env.test");
+const testDirectDatabaseUrl = requireEnv(testEnv, "TEST_DATABASE_URL_UNPOOLED", ".env.test");
+
+export default defineConfig({
+  plugins: [
+    cloudflareTest({
+      config: true,
+      remoteBindings: false,
+      miniflare: {
+        kvNamespaces: ["NOTES"],
+        d1Databases: ["AUTH_DB"],
+        bindings: {
+          BETTER_AUTH_SECRET: "step-05-test-only-value-not-a-production-secret",
+          BETTER_AUTH_URL: "http://localhost:8787",
+          MCP_RESOURCE_URL: "http://localhost:8787/mcp",
+          SSO_TRUSTED_IDP_ORIGINS: "https://idp.example.test",
+          DATABASE_URL: testDatabaseUrl,
+        },
+      },
+    }),
+  ],
+  test: {
+    include: ["test/**/*.test.ts"],
+    setupFiles: ["test/setup.ts"],
+    globalSetup: ["test/global-setup.ts"],
+    testTimeout: 20_000,
+    hookTimeout: 30_000,
+    provide: {
+      authMigrations,
+      testDirectDatabaseUrl,
+    },
+  },
+});
