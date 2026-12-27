@@ -7,10 +7,6 @@ export default defineConfig({
 		entrypoint: "src/index.ts",
 		workersDev: true,
 		env: {
-			// Step 05 KV namespace for the copied notes code; step 5 replaces notes with Neon and removes this binding.
-			NOTES: bindings.kv({
-				id: "46e58b2377b342cfae253213c8549282",
-			}),
 			// Step 05 sign-in database (Better Auth only); sales data lives in Neon from step 5 onward.
 			AUTH_DB: bindings.d1({
 				id: "edf31c3d-a3ad-47fd-9cac-29856ce73c46",

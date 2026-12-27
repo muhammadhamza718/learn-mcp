@@ -47,7 +47,8 @@ describe("MCP CORS and Origin handling", () => {
 
     expect(response.status, body).toBe(200);
     expect(body).toContain('"tools"');
-    expect(body).toContain('"list_notes"');
+    expect(body).toContain('"describe_schema"');
+    expect(body).not.toContain('"list_notes"');
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     expect(response.headers.get("access-control-allow-credentials")).toBeNull();
     expect(response.headers.get("access-control-allow-headers")).toContain("Authorization");
@@ -73,7 +74,7 @@ describe("MCP CORS and Origin handling", () => {
     expect(parsed.error?.code).toBe(-32000);
     expect(parsed.error?.message).toBe("Invalid Origin: attacker.example");
     expect(body).not.toContain('"tools"');
-    expect(body).not.toContain("list_notes");
+    expect(body).not.toContain("describe_schema");
     expect(response.headers.get("access-control-allow-credentials")).toBeNull();
   });
 
@@ -86,7 +87,7 @@ describe("MCP CORS and Origin handling", () => {
     expect(response.headers.get("access-control-expose-headers")).toContain("WWW-Authenticate");
     expect(response.headers.get("access-control-allow-credentials")).toBeNull();
     expect(body).not.toContain('"tools"');
-    expect(body).not.toContain("list_notes");
+    expect(body).not.toContain("describe_schema");
   });
 
   it("answers an authenticated preflight from an allowed Origin with CORS headers", async () => {

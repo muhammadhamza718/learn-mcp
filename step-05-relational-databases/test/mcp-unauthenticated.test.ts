@@ -76,22 +76,22 @@ describe("unauthenticated /mcp requests", () => {
       params: {},
     },
     {
-      name: "tools/call",
+      name: "tools/call describe_schema",
       id: 2,
       method: "tools/call",
-      params: { name: "list_notes", arguments: {} },
+      params: { name: "describe_schema", arguments: {} },
     },
     {
-      name: "resources/read",
+      name: "tools/call answer_business_question",
       id: 3,
-      method: "resources/read",
-      params: { uri: `note://${crypto.randomUUID()}` },
+      method: "tools/call",
+      params: { name: "answer_business_question", arguments: { question: "monthly_revenue" } },
     },
     {
-      name: "prompts/get",
+      name: "tools/call compare_designs",
       id: 4,
-      method: "prompts/get",
-      params: { name: "summarize_notes", arguments: {} },
+      method: "tools/call",
+      params: { name: "compare_designs", arguments: { question: "top_products" } },
     },
   ])("returns a real OAuth challenge for $name", async ({ id, method, params }) => {
     const response = await postMcpWithoutToken(id, method, params);

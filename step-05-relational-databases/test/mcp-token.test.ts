@@ -67,7 +67,7 @@ async function expectInvalidToken(response: Response, description: string): Prom
   expect(response.status, body).toBe(401);
   expect(response.headers.get("content-type")).toContain("application/json");
   expect(body).not.toContain('"tools"');
-  expect(body).not.toContain("list_notes");
+  expect(body).not.toContain("describe_schema");
 
   const challenge = response.headers.get("www-authenticate") ?? "";
   expect(challenge).toMatch(/^Bearer /);
@@ -102,7 +102,7 @@ describe("Step 05 real MCP access token", () => {
     const body = await response.text();
     expect(response.status, body).toBe(200);
     expect(body).toContain('"tools"');
-    expect(body).toContain('"list_notes"');
+    expect(body).toContain('"describe_schema"');
   });
 
   it("accepts a baseline fixture signed with the server's JWT key", async () => {
@@ -112,7 +112,7 @@ describe("Step 05 real MCP access token", () => {
     const response = await toolsListWithAuthorization(`Bearer ${fixture}`);
     const body = await response.text();
     expect(response.status, body).toBe(200);
-    expect(body).toContain('"list_notes"');
+    expect(body).toContain('"describe_schema"');
   });
 
   it("rejects a token with a tampered signature", async () => {

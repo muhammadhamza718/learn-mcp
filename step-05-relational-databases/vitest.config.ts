@@ -15,7 +15,6 @@ export default defineConfig({
       config: true,
       remoteBindings: false,
       miniflare: {
-        kvNamespaces: ["NOTES"],
         d1Databases: ["AUTH_DB"],
         bindings: {
           BETTER_AUTH_SECRET: "step-05-test-only-value-not-a-production-secret",

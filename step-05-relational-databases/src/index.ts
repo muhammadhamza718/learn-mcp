@@ -9,10 +9,10 @@ import {
   signSsoContinuation,
   verifySsoContinuation,
 } from "./sso";
-import { registerNoteResources } from "./resources";
-import { registerNoteTools } from "./notes";
-import { registerNotesPrompt } from "./prompts";
 import { checkDatabase } from "./db";
+import { registerCompanyMemberTools } from "./company-members";
+import { registerSalesTools } from "./sales-tools";
+import { safeErrorDetails } from "./tool-result";
 import {
   RequestIdentityError,
   resolveRequestIdentity,
@@ -25,9 +25,8 @@ function createServer(): McpServer {
     version: "1.0.0",
   });
 
-  registerNoteTools(server, () => mcpHandler.notify.resourcesChanged());
-  registerNoteResources(server);
-  registerNotesPrompt(server);
+  registerSalesTools(server);
+  registerCompanyMemberTools(server);
 
   return server;
 }
@@ -97,8 +96,10 @@ async function handleHealth(env: Env): Promise<Response> {
     return jsonResponse(200, { ok: true, database });
   } catch (error) {
     console.error(
-      "Neon Postgres health check failed:",
-      error instanceof Error ? error.message : String(error),
+      JSON.stringify({
+        event: "neon_health_check_failed",
+        ...safeErrorDetails(error),
+      }),
     );
     return jsonResponse(503, { ok: false, error: "database_unavailable" });
   }

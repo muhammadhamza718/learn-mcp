@@ -1,6 +1,8 @@
 import { Client, type QueryResult, type QueryResultRow } from "pg";
+import { safeErrorDetails } from "./tool-result";
 
 const CONNECT_TIMEOUT_MS = 10_000;
+const READ_ONLY_STATEMENT_TIMEOUT = "10s";
 const closingClients = new WeakSet<Client>();
 
 function errorMessage(error: unknown): string {
@@ -17,7 +19,7 @@ function isExpectedShutdownMessage(message: string): boolean {
 /**
  * A fresh Client is created per request: a Worker must not keep request-scoped
  * I/O alive between requests. The error listener prevents a dropped connection
- * from surfacing as an unhandled error and crashing the request.
+ * from surfacing as an unhandled error and logs only safe metadata.
  */
 export function createDatabaseClient(connectionString: string): Client {
   if (!connectionString) {
@@ -27,9 +29,18 @@ export function createDatabaseClient(connectionString: string): Client {
   client.on("error", (error) => {
     const message = errorMessage(error);
     if (closingClients.has(client) && isExpectedShutdownMessage(message)) return;
-    console.error("Neon Postgres client error:", message);
+    console.error(JSON.stringify({ event: "neon_client_error", ...safeErrorDetails(error) }));
   });
   return client;
+}
+
+async function closeDatabaseClient(client: Client): Promise<void> {
+  closingClients.add(client);
+  await client.end().catch((error: unknown) => {
+    const message = errorMessage(error);
+    if (isExpectedShutdownMessage(message)) return;
+    console.error(JSON.stringify({ event: "neon_client_close_error", ...safeErrorDetails(error) }));
+  });
 }
 
 export async function queryDatabase<T extends QueryResultRow>(
@@ -42,12 +53,36 @@ export async function queryDatabase<T extends QueryResultRow>(
     await client.connect();
     return await client.query<T>(text, params);
   } finally {
-    closingClients.add(client);
-    await client.end().catch((error: unknown) => {
-      const message = errorMessage(error);
-      if (isExpectedShutdownMessage(message)) return;
-      console.error("Neon Postgres client close error:", message);
-    });
+    await closeDatabaseClient(client);
+  }
+}
+
+/**
+ * Runs read-only work in one repeatable-read snapshot. Every tool call gets a
+ * fresh pooled client and a bounded statement timeout; the transaction always
+ * rolls back and the client always closes.
+ */
+export async function withReadOnlyDatabase<T>(
+  connectionString: string,
+  run: (client: Client) => Promise<T>,
+): Promise<T> {
+  const client = createDatabaseClient(connectionString);
+  let inTransaction = false;
+  try {
+    await client.connect();
+    await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    inTransaction = true;
+    await client.query(`SET LOCAL statement_timeout = '${READ_ONLY_STATEMENT_TIMEOUT}'`);
+    return await run(client);
+  } finally {
+    if (inTransaction) {
+      await client.query("ROLLBACK").catch((error: unknown) => {
+        console.error(
+          JSON.stringify({ event: "neon_rollback_error", ...safeErrorDetails(error) }),
+        );
+      });
+    }
+    await closeDatabaseClient(client);
   }
 }
 
