@@ -1,0 +1,10 @@
+.neon
+node_modules/
+
+# Local-only secrets and environment files: never commit these.
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example

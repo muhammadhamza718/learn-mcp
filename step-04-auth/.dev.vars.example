@@ -1,0 +1,7 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+BETTER_AUTH_SECRET=replace-with-a-random-32-byte-secret
+BETTER_AUTH_URL=http://localhost:8787
+MCP_RESOURCE_URL=http://localhost:8787/mcp
+# Optional comma-separated origins of vetted company identity providers (for example https://idp.example.com).
+# Only trusted on Better Auth SSO routes.
+SSO_TRUSTED_IDP_ORIGINS=

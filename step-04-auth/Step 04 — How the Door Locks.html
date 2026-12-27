@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Step 04 — How the Door Locks</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A step-by-step walkthrough of the Step 04 Worker we built: 401 discovery, Better Auth CIMD allowlist (DCR disabled), email/password and company SSO sign-in, resource-bound tokens, live D1 membership checks, role enforcement and company/user-scoped Workers KV notes.">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f5f7f5;--surface:#fff;--ink:#172622;--ink-dim:#53645e;--line:#d8e1dc;
+  --accent:#176b5b;--accent-soft:#e5f2ed;--warn:#a64328;--warn-soft:#fff0e9;
+  --idle:#b9c8c1;--client-fill:#e5f2ed;--server-fill:#edf2fb;--server-stroke:#5577a8;
+  --store-fill:#fcf1e6;--store-stroke:#b57642;--info:#41628f;--info-soft:#edf2fb;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+}
+@media(prefers-color-scheme:dark){
+  :root:not([data-theme='light']){
+    color-scheme:dark;--bg:#111a18;--surface:#192522;--ink:#edf5f1;--ink-dim:#afc0b8;--line:#34453f;
+    --accent:#67c4a8;--accent-soft:#203b32;--warn:#ffad88;--warn-soft:#432c24;--idle:#566960;
+    --client-fill:#203b32;--server-fill:#252f43;--server-stroke:#829fd2;--store-fill:#3a3024;--store-stroke:#c38b53;
+    --info:#a7c1f2;--info-soft:#26344c;
+  }
+}
+:root[data-theme='dark']{
+  color-scheme:dark;--bg:#111a18;--surface:#192522;--ink:#edf5f1;--ink-dim:#afc0b8;--line:#34453f;
+  --accent:#67c4a8;--accent-soft:#203b32;--warn:#ffad88;--warn-soft:#432c24;--idle:#566960;
+  --client-fill:#203b32;--server-fill:#252f43;--server-stroke:#829fd2;--store-fill:#3a3024;--store-stroke:#c38b53;
+  --info:#a7c1f2;--info-soft:#26344c;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.5}
+button{font:12px var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 11px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,summary:focus-visible,.node:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+header.hero{padding:34px clamp(18px,4vw,58px) 26px;background:linear-gradient(120deg,var(--surface),var(--bg));border-bottom:1px solid var(--line)}
+.hero-inner{max-width:1440px;margin:0 auto}
+.eyebrow{margin:0 0 9px;color:var(--accent);font:700 10px var(--mono);letter-spacing:.12em}
+.eyebrow span{color:var(--ink-dim);padding:0 4px}
+.hero h1{margin:0 0 10px;font-size:clamp(29px,4vw,44px);line-height:1.08;letter-spacing:-.035em;font-weight:700}
+.hero .sub{max-width:800px;margin:0;color:var(--ink-dim);font-size:15px;line-height:1.5}
+.architecture-strip{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.architecture-strip span{padding:7px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink-dim);font:11px var(--mono)}
+.architecture-strip b{color:var(--ink)}
+main.layout{max-width:1440px;margin:0 auto;padding:26px clamp(14px,3vw,38px) 54px;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(320px,.8fr);gap:22px;align-items:start}
+.journey-column,.panel{display:grid;gap:16px;min-width:0}
+.card,.stage,.glossary-card{border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(19,43,35,.045)}
+.card{padding:20px 22px;background:var(--surface)}
+.card p{margin:0 0 10px;color:var(--ink);font-size:14.5px;line-height:1.6}
+.card p:last-child{margin-bottom:0}
+.diagram-card{padding:22px}
+.section-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:14px}
+.section-heading h2{margin:0 0 5px;font-size:19px;letter-spacing:-.02em}
+.section-heading p:not(.eyebrow){max-width:510px;margin:0;color:var(--ink-dim);font-size:12.5px;line-height:1.5}
+.legend{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px 12px;padding-top:5px;color:var(--ink-dim);font:10px var(--mono)}
+.legend span{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.legend-box{width:12px;height:9px;border:1px solid var(--accent);border-radius:3px;background:var(--client-fill)}
+.server-key{border-color:var(--server-stroke);background:var(--server-fill)}
+.store-key{border:1px dashed var(--store-stroke);background:var(--store-fill)}
+.legend-packet{width:9px;height:9px;border:1px solid #fff;border-radius:50%;background:#e56f32;flex:none}
+.stage{overflow:auto;padding:14px;background:linear-gradient(180deg,var(--bg),var(--surface))}
+.scroller{min-width:540px}
+svg{display:block;width:100%;height:auto}
+.node{cursor:pointer;outline:none}
+.node rect{stroke-width:1.5;rx:9;transition:stroke-width .2s,filter .2s}
+.node.client-node rect{fill:var(--client-fill);stroke:var(--accent)}
+.node.server-node rect{fill:var(--server-fill);stroke:var(--server-stroke)}
+.node.store rect{fill:var(--store-fill);stroke:var(--store-stroke);stroke-dasharray:5 3}
+.node.active rect{stroke-width:2.8;filter:drop-shadow(0 3px 6px #176b5b22)}
+.node:hover rect,.node:focus-visible rect{stroke-width:3;filter:drop-shadow(0 3px 6px #176b5b33)}
+.node text{fill:var(--ink);font-family:var(--sans);font-size:11px;font-weight:650}
+.node .label{fill:var(--ink-dim);font:400 8.5px var(--mono)}
+.edge{fill:none;stroke:var(--idle);stroke-width:1.6;stroke-dasharray:5 4;opacity:.8;transition:stroke .2s,stroke-width .2s,opacity .2s}
+.edge.active{stroke:var(--accent);stroke-width:2.8;stroke-dasharray:none;opacity:1}
+.packet{fill:#e56f32;stroke:#fff;stroke-width:2;r:6;opacity:0;pointer-events:none}
+.packet.go{opacity:1}
+.journey-controls{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}
+#controls{display:flex;align-items:center;gap:7px;margin:0;font:12px var(--mono)}
+#controls button{padding:9px 12px;background:var(--surface)}
+#play{min-width:112px;background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important;font-weight:700}
+.simulation-controls{display:flex;align-items:center;gap:9px;min-width:0}
+.simulation-label{color:var(--ink-dim);font:700 9px var(--mono);letter-spacing:.1em}
+#flow-state{display:block;max-width:300px;margin:0;padding:7px 10px;border-radius:7px;background:var(--bg);color:var(--ink-dim);font:10px/1.4 var(--mono)}
+#flow-state[data-state='denied']{background:var(--warn-soft);color:var(--warn)}
+#flow-state[data-state='passed']{background:var(--accent-soft);color:var(--accent)}
+#token-toggle{max-width:180px;padding:8px 10px;font-size:10px;white-space:normal}
+#token-toggle:disabled{opacity:.55}
+.stage-navigation{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin-top:15px}
+.stage-chip{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;padding:8px 7px;border-radius:8px;text-align:left}
+.stage-chip .stage-number{color:var(--ink-dim);font:700 10px var(--mono)}
+.stage-chip .stage-name{overflow-wrap:anywhere;color:var(--ink-dim);font:9px/1.25 var(--sans)}
+.stage-chip.current{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.stage-chip.current .stage-number,.stage-chip.visited .stage-number{color:var(--accent)}
+.stage-chip.visited:not(.current){background:var(--accent-soft)}
+.stage-chip[aria-current='step']::after{content:'NOW';position:absolute;top:6px;right:5px;color:var(--accent);font:700 7px var(--mono);letter-spacing:.04em}
+.stage-chip:disabled{opacity:.72;cursor:default}
+.hint{margin:10px 2px 0!important;color:var(--ink-dim)!important;font:10px/1.5 var(--mono)!important}
+.checklist{display:none;margin:0}
+.checklist.open{display:block}
+.checklist-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
+.checklist h2{margin:0 0 4px;font-size:18px}
+.checklist .who{margin:0;color:var(--ink-dim);font:10px/1.4 var(--mono)}
+.card .checkpoint-key{margin:0 0 12px;padding:8px 10px;border-radius:7px;background:var(--bg);color:var(--ink-dim);font:10px/1.6 var(--mono)}
+.closeck{padding:7px 10px;color:var(--ink-dim)}
+.chk{overflow:hidden;margin-bottom:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.chk summary{display:flex;align-items:center;gap:8px;min-height:42px;padding:9px 12px;list-style:none;cursor:pointer;font:12px/1.4 var(--sans)}
+.chk summary::-webkit-details-marker{display:none}
+.chk summary .mark{display:grid;place-items:center;width:19px;height:19px;flex:none;border:1px solid var(--line);border-radius:5px;background:var(--bg);font:700 10px var(--mono)}
+.chk .checkpoint-label{flex:1;min-width:0;line-height:1.4}
+.chk .status{flex:none;max-width:112px;margin-left:auto;color:var(--ink-dim);font:9px/1.3 var(--mono);letter-spacing:.035em;text-align:right;text-transform:uppercase;white-space:normal}
+.chk[data-state='simulated-pass'] .mark{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.chk[data-state='simulated-pass'] .status{color:var(--accent)}
+.chk[data-state='illustrated'] .mark,.chk[data-state='current'] .mark,.chk[data-state='checking'] .mark{border-color:var(--info);background:var(--info-soft);color:var(--info)}
+.chk[data-state='illustrated'] .status,.chk[data-state='current'] .status,.chk[data-state='checking'] .status{color:var(--info)}
+.chk[data-state='expected-denial'] .mark{border-color:var(--warn);background:var(--warn-soft);color:var(--warn)}
+.chk[data-state='expected-denial'] .status{color:var(--warn)}
+.chk[data-state='not-reached'] .mark,.chk[data-state='not-reached'] .status{color:var(--ink-dim)}
+.deep-dive{margin-top:18px;border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:hidden}
+.deep-dive summary{padding:13px 15px;cursor:pointer;font:700 11px var(--mono);color:var(--accent)}
+.deep-dive-content{padding:0 16px 16px;font-size:13px;line-height:1.65}
+.deep-dive-content h3{font-size:14px;margin:14px 0 4px}
+.deep-dive-content p{margin:4px 0 10px;color:var(--ink-dim);font-size:13px}
+.deep-dive-content ul{margin:5px 0 12px;padding-left:20px;color:var(--ink-dim)}
+.deep-dive-content li{margin:4px 0}
+.deep-dive-content a{color:var(--accent);text-underline-offset:2px}
+.chk p{margin:0;padding:0 12px 12px 43px;color:var(--ink-dim);font-size:12px;line-height:1.5}
+.narration-card{min-height:225px;padding:24px}
+.narration-card .step-tag{margin:0 0 8px;color:var(--accent);font:700 10px var(--mono);letter-spacing:.1em}
+.narration-card h2{margin:0 0 14px;font-size:clamp(21px,2.4vw,28px);line-height:1.2;letter-spacing:-.025em}
+.narration-card #step-body{color:var(--ink);font-size:15px;line-height:1.7}
+.terms{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}
+.term{padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--accent);font:10px var(--mono)}
+.pitfall{border-left:4px solid #df8048;padding:19px 20px}
+.pitfall .eyebrow{color:#b66332}
+.pitfall p:last-child{margin:0;font-size:13px;line-height:1.6}
+.glossary-card{overflow:hidden;background:var(--surface)}
+.glossary-card summary{padding:15px 17px;color:var(--ink);cursor:pointer;font:700 12.5px var(--mono)}
+.glossary-card summary span{color:var(--ink-dim);font-size:10px;font-weight:400}
+.gloss-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding:0 17px 17px}
+.gloss-grid div b{color:var(--accent);font:700 12px var(--mono)}
+.gloss-grid div span{display:block;margin-top:3px;color:var(--ink-dim);font-size:12px;line-height:1.45}
+footer{max-width:1440px;margin:0 auto;padding:0 clamp(14px,3vw,38px) 28px;color:var(--ink-dim);font:11px var(--mono)}
+@media(max-width:1050px){main.layout{grid-template-columns:minmax(0,1fr) minmax(290px,.82fr)}.legend{max-width:220px}.stage-chip .stage-name{font-size:8px}}
+@media(max-width:820px){main.layout{grid-template-columns:1fr}.panel{grid-template-columns:1.15fr .85fr;align-items:start}.glossary-card{grid-column:1/-1}}
+@media(max-width:600px){
+  .section-heading{display:block}.legend{justify-content:flex-start;max-width:none;margin-top:12px}
+  .journey-controls{align-items:stretch;flex-direction:column}.simulation-controls{flex-wrap:wrap}
+  .stage-navigation{grid-template-columns:repeat(5,minmax(0,1fr))}.panel{grid-template-columns:1fr}.glossary-card{grid-column:auto}
+  .architecture-strip{gap:5px}.architecture-strip span{padding:6px 8px;font-size:9px}
+}
+@media(max-width:420px){.card,.diagram-card{padding:15px}.stage{padding:9px}.scroller{min-width:520px}#controls{flex-wrap:wrap}.stage-chip{padding:7px 5px}.stage-chip .stage-name{font-size:8px}.chk .status{max-width:86px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Historical step cards */
+.step-switcher{max-width:1440px;margin:18px auto 0;padding:0 clamp(14px,3vw,38px);display:flex;align-items:center;justify-content:space-between;gap:12px}.step-switcher button{min-width:110px}.step-switcher strong{font:700 12px var(--mono);color:var(--accent)}.history-card{max-width:1364px;margin:18px auto;padding:clamp(18px,3vw,30px);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(19,43,35,.045)}.history-card[hidden],.step-four[hidden]{display:none}.history-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.7fr);gap:18px;align-items:start}.history-card h1{font-size:clamp(26px,3vw,38px);margin:0 0 8px}.history-card .lede{color:var(--ink-dim);max-width:850px}.history-diagram{padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:12px;overflow:auto}.history-diagram svg{min-width:480px}.history-node{fill:var(--client-fill);stroke:var(--accent);stroke-width:2}.history-line{stroke:var(--idle);stroke-width:3;fill:none}.history-line.active{stroke:var(--accent)}.history-dot{fill:#e56f32;stroke:white;stroke-width:2}.history-copy{padding:20px;border:1px solid var(--line);border-radius:12px;min-height:220px}.history-copy h2{font-size:22px;margin:4px 0 12px}.history-copy p{line-height:1.7}.history-watch{margin-top:14px;padding:16px 18px;border-left:4px solid #df8048;background:var(--bg);border-radius:8px}.history-controls{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px}.history-progress{font:11px var(--mono);color:var(--ink-dim)}.history-proof{margin-top:16px;padding:14px 16px;border-radius:10px;background:var(--accent-soft);font-size:13px;line-height:1.6}.step-chips{display:flex;gap:6px;flex-wrap:wrap}.step-chips button[aria-current]{border-color:var(--accent);background:var(--accent-soft)}@media(max-width:760px){.history-grid{grid-template-columns:1fr}.step-switcher{flex-wrap:wrap}.history-controls{flex-wrap:wrap}}
+
+/* Responsive layout and document view */
+main.layout{max-width:1364px;width:100%;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr)}
+header.hero{padding:28px clamp(14px,3vw,38px) 24px}
+.hero-inner{max-width:1288px}
+.journey-column,.panel,.section-heading>*,.history-grid>*,.history-diagram,.stage{min-width:0}
+.scroller,.history-diagram svg{min-width:0}
+.stage svg,.history-diagram svg{width:100%;height:auto}
+.section-heading,.journey-controls,.simulation-controls,#controls{flex-wrap:wrap}
+.stage-navigation{grid-template-columns:repeat(5,minmax(0,1fr))}
+.card,.history-copy{overflow-wrap:anywhere}
+@media(max-width:1050px){main.layout{grid-template-columns:minmax(0,1fr) minmax(0,.82fr)}}
+@media(max-width:820px){main.layout{grid-template-columns:minmax(0,1fr)}.panel{grid-template-columns:minmax(0,1fr)}.glossary-card{grid-column:auto}}
+@media(max-width:480px){.stage-navigation{grid-template-columns:repeat(3,minmax(0,1fr))}.step-switcher button{min-width:0}.diagram-card{padding:12px}}
+</style>
+</head>
+<body>
+<nav class="step-switcher" aria-label="Bootcamp step cards"><button id="step-prev" type="button">← Previous step</button><strong id="step-current">STEP 04 / 04</strong><button id="step-next" type="button">Next step →</button></nav>
+<div id="history-cards"></div>
+<section class="step-four" id="step-card-4" hidden>
+<div id="fde-walkthrough">
+<header class="hero">
+  <div class="hero-inner">
+    <p class="eyebrow">STOCKROOM <span>·</span> STEP 04 <span>·</span> AUTHORIZATION FLOW</p>
+    <h1>How one request earns access</h1>
+    <p class="sub">Follow one Claude or ChatGPT request through the Step 04 Worker we built: OAuth discovery, allowlisted CIMD client checks (DCR is off), personal-company or company-SSO sign-in, resource-bound tokens, live D1 membership checks and company/user-scoped notes.</p>
+    <div class="architecture-strip" aria-label="System roles">
+      <span><b>Client check</b> CIMD allowlist / DCR off</span>
+      <span><b>Identity</b> Better Auth + optional SSO</span>
+      <span><b>Membership</b> D1 - learn-mcp-step-04-auth</span>
+      <span><b>Notes</b> Workers KV - learn-mcp-step-04-notes</span>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="journey-column" aria-label="Request route and checkpoints">
+    <section class="card diagram-card">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">THE REQUEST ROUTE</p>
+          <h2>Identity → permission → data</h2>
+          <p>Click a system box to inspect its checkpoints. As the request reaches a system, this panel opens or switches to that system's checkpoints.</p>
+        </div>
+        <div class="legend" aria-label="Diagram legend">
+          <span><i class="legend-box client-key"></i> AI client</span>
+          <span><i class="legend-box server-key"></i> server</span>
+          <span><i class="legend-box store-key"></i> storage</span>
+          <span><i class="legend-packet"></i> request</span>
+        </div>
+      </div>
+      <div class="stage">
+      <div class="scroller">
+<svg id="diagram" viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animated authorization flow between the Claude or ChatGPT client, the /mcp resource server, Better Auth, D1 and Workers KV">
+        <defs>
+          <marker id="arrow-idle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--idle)"/></marker>
+          <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--accent)"/></marker>
+        </defs>
+        <!-- edges -->
+        <path id="e-client-mcp" class="edge" d="M110,70 L110,150" marker-end="url(#arrow-idle)"/>
+        <path id="e-mcp-client" class="edge" d="M95,150 L95,70" marker-end="url(#arrow-idle)"/>
+        <path id="e-mcp-auth" class="edge" d="M190,180 L330,110" marker-end="url(#arrow-idle)"/>
+        <path id="e-auth-d1" class="edge" d="M410,110 L410,160" marker-end="url(#arrow-idle)"/>
+        <path id="e-d1-auth" class="edge" d="M420,160 L420,110" marker-end="url(#arrow-idle)"/>
+        <path id="e-mcp-kv" class="edge" d="M190,210 L330,270" marker-end="url(#arrow-idle)"/>
+        <path id="e-client-mcp-2" class="edge" d="M125,70 L125,150" marker-end="url(#arrow-idle)"/>
+        <path id="e-auth-client" class="edge" d="M330,75 C280,25 230,25 180,45" marker-end="url(#arrow-idle)"/>
+        <path id="e-mcp-d1" class="edge" d="M190,180 L360,180" marker-end="url(#arrow-idle)"/>
+        <path id="e-d1-mcp" class="edge" d="M360,195 L190,195" marker-end="url(#arrow-idle)"/>
+
+        <!-- nodes -->
+        <g class="node client-node" id="n-client" transform="translate(40,20)">
+          <rect width="140" height="50" rx="3"/>
+          <text x="70" y="24" text-anchor="middle">Claude / ChatGPT</text>
+          <text x="70" y="38" text-anchor="middle" class="label">MCP client</text>
+        </g>
+        <g class="node server-node" id="n-mcp" transform="translate(40,150)">
+          <rect width="150" height="60" rx="3"/>
+          <text x="75" y="26" text-anchor="middle">/mcp endpoint</text>
+          <text x="75" y="40" text-anchor="middle" class="label">resource server - auth gate</text>
+        </g>
+        <g class="node server-node" id="n-auth" transform="translate(330,60)">
+          <rect width="160" height="50" rx="3"/>
+          <text x="80" y="24" text-anchor="middle">Better Auth</text>
+          <text x="80" y="38" text-anchor="middle" class="label">OAuth server - CIMD allowlist</text>
+        </g>
+        <g class="node store" id="n-d1" transform="translate(360,160)">
+          <rect width="110" height="55" rx="3"/>
+          <text x="55" y="24" text-anchor="middle">D1</text>
+          <text x="55" y="38" text-anchor="middle" class="label">users - orgs - SSO</text>
+        </g>
+        <g class="node store" id="n-kv" transform="translate(330,270)">
+          <rect width="150" height="55" rx="3"/>
+          <text x="75" y="24" text-anchor="middle">Workers KV</text>
+          <text x="75" y="38" text-anchor="middle" class="label">org:user:note:id</text>
+        </g>
+
+        <circle class="packet" id="pk" cx="110" cy="45" r="5"/>
+      </svg>
+      </div>
+      </div>
+      <div class="journey-controls">
+        <div id="controls" class="btns">
+          <button id="prev" type="button">← Previous</button>
+          <button id="play" type="button">▶ Play route</button>
+          <button id="next" type="button">Next stage →</button>
+        </div>
+        <div class="simulation-controls">
+          <span class="simulation-label">SCENARIO</span>
+          <span id="flow-state" role="status" aria-live="polite"><span id="flow-state-text">Walkthrough simulation · no live server is being checked</span></span>
+          <button id="token-toggle" type="button" disabled>Token not issued yet</button>
+        </div>
+      </div>
+      <nav id="stage-navigation" class="stage-navigation" aria-label="Walkthrough stages"></nav>
+      <p class="hint">Stages unlock in order. A filled stage chip means viewed; checkpoint marks show this attempt's state. The walkthrough does not contact your deployed server.</p>
+    </section>
+
+    <section class="card checklist" id="checklist" aria-live="polite" aria-label="System checkpoints">
+      <div class="checklist-heading">
+        <div>
+          <p class="eyebrow">SYSTEM CHECKPOINTS</p>
+          <h2><span id="ck-title"></span></h2>
+      <p class="who" id="ck-who"></p>
+        </div>
+        <button class="closeck" id="closeck" type="button" aria-label="Close checkpoints">Close</button>
+      </div>
+      <p class="checkpoint-key">✓ simulated outcome · ◇ requirement shown · ! expected rejection · — not reached · → current · ? up next</p>
+      <div id="ck-items"></div>
+    </section>
+  </section>
+
+  <aside class="panel" aria-label="Stage explanation">
+    <section class="card narration-card">
+      <p class="step-tag" id="step-tag">STAGE 1 / 10</p>
+      <h2 id="step-title" aria-live="polite"></h2>
+      <p id="step-body" aria-live="off"></p>
+      <div class="terms" id="step-terms" aria-label="Terms in this stage"></div>
+      <details class="deep-dive" id="deep-dive">
+        <summary>Unpack this stage: what it means, why it matters, and what can fail</summary>
+        <div class="deep-dive-content" id="step-deep"></div>
+      </details>
+    </section>
+    <section class="card pitfall">
+      <p class="eyebrow">WATCH FOR</p>
+      <p id="pitfall-text" aria-live="off"></p>
+    </section>
+    <details class="glossary-card">
+      <summary>Glossary <span>· terms used in this walkthrough</span></summary>
+      <div class="gloss-grid" id="gloss"></div>
+    </details>
+  </aside>
+</main>
+
+<footer>Step 04 - Built Worker walkthrough: 401 challenge -> allowlisted CIMD (DCR off) or email/password / company SSO sign-in -> resource-bound token with org_id -> live D1 membership check -> scoped KV notes. This page is a teaching simulation; live checks and screenshots are recorded in NOTES.md.</footer>
+</div>
+</section>
+
+<script>
+const nodeIds = ["n-client", "n-mcp", "n-auth", "n-d1", "n-kv"];
+const edgeIds = ["e-client-mcp", "e-mcp-client", "e-mcp-auth", "e-auth-d1", "e-d1-auth", "e-mcp-kv", "e-client-mcp-2", "e-auth-client", "e-mcp-d1", "e-d1-mcp"];
+const packet = document.getElementById("pk");
+const bodyEl = document.getElementById("step-body");
+const pitfallEl = document.getElementById("pitfall-text");
+const flowStateText = document.getElementById("flow-state-text");
+const tokenToggle = document.getElementById("token-toggle");
+const playButton = document.getElementById("play");
+const nextButton = document.getElementById("next");
+const prevButton = document.getElementById("prev");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let activeNodeId = null;
+
+const stages = [
+  { nav:"Start", title:"The first call has no identity", body:"Claude or ChatGPT sends an MCP request to the deployed Worker at /mcp with no token. requireMcpAuth rejects it before any tool runs and returns HTTP 401 with WWW-Authenticate: Bearer resource_metadata=\"https://learn-mcp-step-04.mhamza77188.workers.dev/.well-known/oauth-protected-resource/mcp\". A live no-token check on 24 Dec 2026 returned exactly that 401 and the JSON-RPC error \"missing authorization header\".", nodes:["n-client","n-mcp"], edges:["e-client-mcp"], path:[[110,70],[110,150]], pitfall:"A 200 tool result that politely asks the person to sign in is not an OAuth challenge. The client needs a real 401 and WWW-Authenticate header to start discovery. CORS also exposes WWW-Authenticate for browser clients.", terms:["401","requireMcpAuth","resource metadata"] },
+  { nav:"Discover", title:"Protected Resource Metadata points to Better Auth", body:"The 401 points to /.well-known/oauth-protected-resource/mcp. The deployed Worker answers with resource https://learn-mcp-step-04.mhamza77188.workers.dev/mcp and authorization_servers [https://learn-mcp-step-04.mhamza77188.workers.dev]. The client then fetches /.well-known/oauth-authorization-server, which lists Better Auth's authorization, token, JWKS and userinfo endpoints and sets client_id_metadata_document_supported: true. There is no registration_endpoint.", nodes:["n-mcp","n-auth"], edges:["e-mcp-auth"], path:[[190,180],[330,110]], pitfall:"Discovery has to match the exact resource and issuer the Worker uses: MCP_RESOURCE_URL and BETTER_AUTH_URL. A wrong resource or issuer stops Claude or ChatGPT before sign-in.", terms:["Protected Resource Metadata","Authorization Server Metadata","issuer"] },
+  { nav:"Identify app", title:"CIMD identifies the client - DCR is switched off", body:"Before the person signs in, Better Auth runs the mcp-2026-07-28 CIMD profile. Claude's client ID https://claude.ai/oauth/mcp-oauth-client-metadata and ChatGPT's https://chatgpt.com/oauth/client.json are fetched only if they exactly match the allowlist in src/cimd-fetch.ts. The fetcher uses redirect: \"manual\", throws for any other URL, and rejects 301, 302, 303, 307 and 308 responses or any redirected response; 304 revalidation is allowed. Dynamic Client Registration is off: POST /api/auth/oauth2/register returns 403 \"Client registration is disabled\".", nodes:["n-auth","n-client"], edges:["e-auth-client"], path:[[330,75],[280,25],[230,25],[180,45]], pitfall:"A metadata fetcher must never be a general fetch(url). Here the control is a three-URL allowlist: the two client metadata documents and ChatGPT's JWKS. There is no DNS or private-IP check because only those fixed public HTTPS URLs can ever be fetched.", terms:["CIMD","allowlist","DCR disabled"] },
+  { nav:"Sign in", title:"A person signs in: personal company or company SSO", body:"The Worker serves its own /login and /consent pages from src/auth-pages.ts. Email/password sign-in creates the user and session; a user.create.after hook makes a personal company (slug personal-<userId>) and a member row with role admin, and a session hook sets activeOrganizationId. Company SSO is optional: /sso/start finds a verified provider by email domain, limits IdP origins to SSO_TRUSTED_IDP_ORIGINS, signs a 10-minute continuation, and /sso/complete sets that company active only for a current member. New SSO staff get role member by default; providers start unverified and registration requires an organizationId.", nodes:["n-auth","n-d1"], edges:["e-auth-d1"], path:[[410,110],[410,160]], pitfall:"SSO proves who the person is, not what they may do. Personal-company creators are admins by design because it is their own company; SSO-provisioned staff start as members. Never infer membership or admin rights from an email suffix.", terms:["personal company","admin default","SSO","active organization"] },
+  { nav:"Issue token", title:"Better Auth issues a resource-bound access token", body:"After sign-in, the mcp() plugin authorizes the client for this resource (MCP_RESOURCE_URL) and issues an access token. jwt() signs it with issuer BETTER_AUTH_URL and publishes verification keys at /api/auth/jwks. The accessToken claims extension adds org_id from the session's activeOrganizationId, falling back to the user's member row. Better Auth's generic /token route is disabled (disabledPaths: [\"/token\"]), so only the resource-bound flow is exposed.", nodes:["n-auth","n-client"], edges:["e-auth-client"], path:[[330,75],[280,25],[230,25],[180,45]], pitfall:"A token signed by Better Auth for another API must not pass here. The audience is this /mcp resource, and org_id is resolved server-side when the token is issued, never from chat text.", terms:["access token","audience","org_id claim","JWKS"] },
+  { nav:"Check token", title:"requireMcpAuth verifies each /mcp request", body:"The client retries /mcp with Authorization: Bearer <token>. requireMcpAuth(createAuth(env), handler, { resource: MCP_RESOURCE_URL, issuer: BETTER_AUTH_URL }) checks the signature against JWKS, the issuer, the audience/resource, expiry and the required client claim azp on every request. The Vitest suite rejects tampered signatures, wrong audience, wrong issuer, expired tokens, a missing azp claim and non-Bearer schemes; a failed check stops before identity resolution or any D1/KV access.", nodes:["n-client","n-mcp"], edges:["e-client-mcp-2"], path:[[125,70],[125,150]], pitfall:"Worker memory is shared across requests and instances, so never cache that a caller is signed in. The expired-token toggle models the real 401: the request must stop before membership or notes checks.", terms:["token verification","401","azp"] },
+  { nav:"Resolve role", title:"The request re-checks D1 membership on every call", body:"resolveRequestIdentity reads sub and org_id from the verified claims, then queries D1: SELECT role FROM member WHERE organizationId = ? AND userId = ?. The current row becomes { userId, orgId, role } on this request's authInfo.extra.identity. If the user is not a current member of that company, the Worker returns an HTTP 403 JSON-RPC error before any tool runs. No tool, resource or prompt accepts a user or company ID as input.", nodes:["n-mcp","n-d1"], edges:["e-mcp-d1","e-d1-mcp"], path:[[190,180],[360,180],[190,195]], pitfall:"A valid token proves identity, not current membership. Removing or demoting a user in D1 changes the next request because the role is read fresh from the member row, not trusted from an old token claim or module memory.", terms:["identity resolution","current membership","403"] },
+  { nav:"Scope notes", title:"Every note path uses the verified KV prefix", body:"Notes live only in Workers KV under org:<orgId>:user:<userId>:note:<noteId>, built by noteKeyPrefix(identity). list_notes, get_note, create_note and delete_note all use it. The note://{id} resource list and read use the same prefix with cacheScope: \"private\". summarize_notes has no data access; it only returns instructions telling the model to use the scoped tools and treat note text as untrusted data. Create and delete call notify.resourcesChanged().", nodes:["n-mcp","n-kv"], edges:["e-mcp-kv"], path:[[190,210],[330,270]], pitfall:"KV is eventually consistent: a new note can be missing from list_notes for a short while even though get_note by ID finds it immediately. That is a propagation delay, not permission to widen the prefix. Another user or company gets nothing for the same ID or prefix.", terms:["KV key prefix","tenant isolation","eventual consistency"] },
+  { nav:"Enforce role", title:"list_company_members checks the current role in its handler", body:"The admin-only tool reads identity.role from this request. A non-admin gets an MCP tool error (isError: true, HTTP 200) saying \"Only company admins can list company members. Your role is member.\" - not a hidden-tool trick and not an HTTP 403. An admin gets only { userId, role } rows from D1: SELECT userId, role FROM member WHERE organizationId = ? using the verified company ID. No emails, sessions or tokens are returned.", nodes:["n-mcp","n-d1"], edges:["e-mcp-d1","e-d1-mcp"], path:[[190,180],[360,180],[190,195]], pitfall:"Tool visibility is not authorization; a member can call the tool by name. Enforce the role inside the handler on every call. In this Worker, HTTP 403 is used for failing the earlier /mcp membership check, while the admin-tool denial is an isError tool result.", terms:["role check","isError tool result","least privilege"] },
+  { nav:"Full route", title:"Follow identity from the first 401 to the scoped note", body:"Full deployed path: 401 + WWW-Authenticate -> protected-resource metadata -> Better Auth metadata -> allowlisted CIMD, or /login with email/password, or /sso/start -> /sso/complete -> resource-bound access token with org_id -> requireMcpAuth verification -> current D1 member lookup -> scoped KV prefix -> handler role check for list_company_members. This page animates that design and never contacts the Worker.", nodes:nodeIds, edges:edgeIds, path:[[110,70],[110,150],[95,150],[95,70],[110,70],[110,150],[190,180],[330,110],[410,110],[410,160],[420,160],[420,110],[330,75],[280,25],[230,25],[180,45],[125,70],[125,150],[190,180],[360,180],[360,195],[190,195],[190,210],[330,270]], pitfall:"What proves the build: NOTES.md records the live URL and both clients; a live check shows unauthenticated /mcp returns 401 with resource metadata and auth metadata advertises CIMD with no DCR; 64 Vitest tests cover token rejection, CORS, URL input escaping, CIMD allowlist, cross-user isolation, admin denial, notes resources/prompt and SSO logic. The animation itself is still a teaching model. SSO is covered by local tests, not a live identity provider.", terms:["401 challenge","CIMD","current membership","tenant isolation"] }
+];
+
+const deepDive = [
+  {
+    why:"The Worker must reject an unauthenticated request before it lists tools or touches D1 or KV. A real HTTP 401 with a WWW-Authenticate challenge is what tells Claude or ChatGPT to start OAuth.",
+    flow:"In src/index.ts, every request to /mcp goes through requireMcpAuth(createAuth(env), handler, { resource: MCP_RESOURCE_URL, issuer: BETTER_AUTH_URL }). With no Authorization header, @better-auth/mcp returns 401 and sets WWW-Authenticate: Bearer resource_metadata=\".../.well-known/oauth-protected-resource/mcp\". The body is a JSON-RPC error with message \"missing authorization header\".",
+    example:"Our live check on 24 Dec 2026: POST https://learn-mcp-step-04.mhamza77188.workers.dev/mcp returned HTTP 401 and that exact WWW-Authenticate header. No tool ran.",
+    failure:"A friendly HTTP 200 tool result saying \"please sign in\" does not start OAuth. 403 means the caller is authenticated but not allowed; missing or invalid credentials must be 401. The CORS layer must expose WWW-Authenticate so browser clients can read the challenge.",
+    question:"What identity has /mcp proved before a token arrives? None. It has only learned that the request is unauthenticated.",
+    sources:[["README - 18.1 Who is calling?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/who-is-calling/"],["MCP authorization","https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"]]
+  },
+  {
+    why:"A client cannot guess where the sign-in service lives. Discovery documents let the protected MCP URL point to the Better Auth authorization server and tell the client which endpoints to use.",
+    flow:"The challenge names /.well-known/oauth-protected-resource/mcp. That JSON gives resource and authorization_servers (this Worker's origin). The client then reads /.well-known/oauth-authorization-server from Better Auth. In our deployment it lists authorization_endpoint /api/auth/oauth2/authorize, token_endpoint /api/auth/oauth2/token, jwks_uri /api/auth/jwks and userinfo_endpoint, and sets client_id_metadata_document_supported: true. It has no registration_endpoint.",
+    example:"Resource metadata from our Worker: resource = https://learn-mcp-step-04.mhamza77188.workers.dev/mcp, authorization_servers = [https://learn-mcp-step-04.mhamza77188.workers.dev], bearer_methods_supported = [header].",
+    failure:"Metadata must match the real MCP_RESOURCE_URL and BETTER_AUTH_URL. A wrong URL, issuer or resource in either document stops the client before sign-in. DCR is not advertised because it is disabled.",
+    question:"Which document names the authorization server, and which one lists its endpoints? Protected Resource Metadata names it; Authorization Server Metadata lists its endpoints.",
+    sources:[["README - 18.3 Finding the door","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/finding-the-door/"],["MCP authorization server discovery","https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery"]]
+  },
+  {
+    why:"OAuth identifies both the human and the client software. Before sign-in, Better Auth needs to know which app is asking. CIMD lets a client identify itself with a URL to a metadata document; DCR would let a client register itself.",
+    flow:"src/auth-options.ts configures cimd({ metadataProfile: \"mcp-2026-07-28\", fetchClientMetadataResource: createAllowlistedCimdFetcher() }). The fetcher in src/cimd-fetch.ts only allows https://claude.ai/oauth/mcp-oauth-client-metadata, https://chatgpt.com/oauth/client.json and https://chatgpt.com/oauth/jwks.json. Everything else throws before any network call. It calls fetch with redirect: \"manual\" and throws if the response was redirected or has status 301/302/303/307/308; 304 still reaches the plugin. Dynamic Client Registration is refused: oauth-registration.test.ts expects 403 and \"Client registration is disabled\" from /api/auth/oauth2/register.",
+    example:"Claude's client ID is a URL to Claude's client metadata document; ChatGPT's is https://chatgpt.com/oauth/client.json. Those two URLs, plus ChatGPT's JWKS, are the only URLs our Worker will fetch for CIMD.",
+    failure:"A custom fetcher that calls fetch(url) on arbitrary input can be abused for SSRF. Our control is an exact allowlist rather than DNS/IP validation or address pinning: only three fixed public HTTPS URLs are possible, and redirects are refused. Do not turn DCR back on without a client that needs it.",
+    question:"Which client metadata URLs can our Worker fetch, and is DCR enabled? Only the three allowlisted URLs; DCR is disabled.",
+    sources:[["README - 18.5 Who is the app?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/who-is-the-app/"],["MCP client registration","https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration"],["Better Auth MCP plugin","https://better-auth.com/docs/plugins/mcp"]]
+  },
+  {
+    why:"Sign-in establishes the person. The server also needs a company (tenant) and a role before it can scope data. Better Auth stores users, sessions, organizations and memberships in D1; the notes themselves stay in KV.",
+    flow:"src/index.ts serves custom /login and /consent pages from src/auth-pages.ts. Email/password is enabled. When a user is created, a databaseHooks.user.create.after hook creates a personal organization named \"Personal Company\" (slug personal-<userId>, metadata kind personal) and a member row with role admin; a session.create.before hook sets activeOrganizationId from the user's membership. organization() sets allowUserToCreateOrganization: false and creatorRole: \"admin\". For company SSO, the @better-auth/sso plugin has domainVerification enabled and organizationProvisioning.defaultRole: \"member\". /sso/start looks up a provider only if its email domain is verified, uses allowlisted IdP origins, signs a 10-minute HMAC continuation, and calls Better Auth sign-in/sso. /sso/complete verifies the state and only a current member can set that organization active before oauth2/continue resumes the MCP OAuth flow. /api/auth/sso/register is guarded to require an organizationId; tests show owners/admins can register a provider for their own company, which starts unverified.",
+    example:"New email/password user: user row + session + personal company + member role admin. New employee through company SSO: user + session + member role member in the provider's company, set active by /sso/complete only if membership exists.",
+    failure:"Never infer membership or admin rights from an email domain alone: only a verified provider matches, and /sso/complete checks membership. SSO proves identity, not permission. Personal-company creators get admin because they created their own company; that is deliberate, not a user-selectable role.",
+    question:"What role does a personal-company creator get, and what role does a new SSO user get? Personal creator: admin. SSO-provisioned new staff: member by default.",
+    sources:[["README - Better Auth from zero","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/field-guide-securing-connectors/#f3-better-auth-from-zero"],["Better Auth organization plugin","https://better-auth.com/docs/plugins/organization"],["Better Auth SSO plugin","https://better-auth.com/docs/plugins/sso"]]
+  },
+  {
+    why:"The access token is the portable proof the client presents on each MCP call. It must be issued for this MCP resource, and it carries the server-chosen company claim org_id.",
+    flow:"mcp() from @better-auth/mcp is the OAuth provider. It is configured with resource: env.MCP_RESOURCE_URL, loginPage: \"/login\", consentPage: \"/consent\", and an accessToken claims extension. At token issue time that extension reads the session's activeOrganizationId, or falls back to the user's member row, and adds org_id. jwt() supplies signing keys with issuer env.BETTER_AUTH_URL and disableSettingJwtHeader: true; public keys are served at /api/auth/jwks. disabledPaths: [\"/token\"] turns off Better Auth's generic token route. src/index.ts passes the same resource and issuer to requireMcpAuth.",
+    example:"A token for this Worker has sub = user ID, org_id = the connected company, aud = https://learn-mcp-step-04.mhamza77188.workers.dev/mcp and iss = https://learn-mcp-step-04.mhamza77188.workers.dev. Its claims are readable; the signature is what makes it trustworthy.",
+    failure:"Never accept a token only because it is a signed JWT. It must be an access token for MCP_RESOURCE_URL from the expected issuer and unexpired. Never take org_id from a tool argument: it is computed server-side. A stolen bearer token works until expiry or revocation, so keep it out of logs and screenshots.",
+    question:"Where does the org_id claim come from? From the session's active organization or the user's membership row on the server when the token is issued.",
+    sources:[["README - 18.2 Sign-in becomes a token","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/sign-in-in-one-picture/"],["Better Auth MCP plugin","https://better-auth.com/docs/plugins/mcp"]]
+  },
+  {
+    why:"Every HTTP request must prove its own authority. A previous call cannot authenticate the next one, and a token for another API must not work here.",
+    flow:"The client sends Authorization: Bearer <token> to /mcp. requireMcpAuth wraps the MCP handler with { resource: env.MCP_RESOURCE_URL, issuer: env.BETTER_AUTH_URL }. It verifies the signature against JWKS, checks issuer and audience/resource and expiry, and requires the client claim azp. Tests in mcp-token.test.ts accept a real resource-bound token and reject a tampered signature, wrong audience, wrong issuer, expired token, missing azp and non-Bearer authorization. Another test confirms /api/auth/token is not served.",
+    example:"If the demo toggle marks the token expired, requireMcpAuth returns 401 and stops. The real test suite does the same: an expired token is rejected before D1 or KV is touched.",
+    failure:"Do not accept any JWT with a valid-looking signature, do not store sign-in state in module-level memory, and do not let a session/ID token act as an access token. Failed verification must stop before identity resolution.",
+    question:"Which checks happen before resolveRequestIdentity runs? Signature, issuer, audience/resource, expiry and azp, enforced by requireMcpAuth.",
+    sources:[["README - 18.6 Is this token for this connector?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/a-token-made-for-one-door/"],["MCP authorization","https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"]]
+  },
+  {
+    why:"A token proves who authenticated, not that the person is still a member of the company or still holds the same role. The server must read current membership from D1 on each request.",
+    flow:"src/request-identity.ts resolveRequestIdentity(claims, env.AUTH_DB) reads verified sub and org_id, then queries SELECT role FROM member WHERE organizationId = ? AND userId = ?. If no row exists it throws RequestIdentityError; src/index.ts turns that into an HTTP 403 JSON-RPC error. On success, authInfoFromVerifiedClaims puts { userId, orgId, role } on authInfo.extra.identity for this request only. Tool schemas, resources and prompts never accept userId or orgId arguments.",
+    example:"A token issued while user U was admin of company C still says org_id = C. If U is demoted in the member table, the next request reads role member and list_company_members refuses. If U was removed, there is no member row and /mcp returns 403 before tools run.",
+    failure:"Never trust role from the token, a tool argument, a header or an earlier request. The membership lookup happens per request from D1. Tests prove cross-user isolation and member/admin role behavior; removal and demotion rely on this same fresh lookup.",
+    question:"What is the trusted source of company and role for a tool call? sub + org_id from the verified token plus the current member row in D1.",
+    sources:[["README - 18.10 Where does the tenant come from?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/where-the-tenant-comes-from/"],["README - 18.9 What is a tenant?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-a-tenant-is/"]]
+  },
+  {
+    why:"Workers KV is shared across requests and locations. Prefixing every note key with the verified company and user makes another person's or company's notes unreachable through normal get, list and delete calls.",
+    flow:"src/notes.ts noteKeyPrefix(identity) returns org:<orgId>:user:<userId>:note:. list_notes calls env.NOTES.list({ prefix, limit, cursor }) with default 10 and max 50; get_note, create_note (text 1-2000 chars, 160-char preview metadata) and delete_note use noteKey(identity, id). src/resources.ts uses the same prefix for the note://{id} template list and readNote for reads; its cacheHint is { ttlMs: 0, cacheScope: \"private\" }. summarize_notes has no storage access; it returns a prompt telling the model to use the scoped tools and treat notes as untrusted data. Create and delete call mcpHandler.notify.resourcesChanged().",
+    example:"User U1 in company C1 creates note N: it is stored at org:C1:user:U1:note:N. U2 in the same company lists prefix org:C1:user:U2:note: and gets nothing. U2 calling get_note with N reads key org:C1:user:U2:note:N, which does not exist. A user in company C2 gets a prefix with C2 and their userId.",
+    failure:"KV is eventually consistent, so a new note may not appear in list_notes at once while get_note by ID already works; do not broaden the prefix to compensate. Never add a legacy unscoped note:<id> path, and never construct a prefix from tool input. Tests cover cross-user read and list; the prompt only points at scoped tools.",
+    question:"Who builds the KV prefix? noteKeyPrefix from the verified request identity, never from the model or user input.",
+    sources:[["README - 18.12 What can still leak after token check?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/what-else-carries-the-company/"],["README - 18.13 Prove tenants stay apart","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/proving-the-tenants-stay-apart/"],["Cloudflare Workers KV","https://developers.cloudflare.com/kv/"]]
+  },
+  {
+    why:"list_company_members exposes a list of people in the company, so only admins should use it. The server checks the role inside the tool handler, not in the client UI.",
+    flow:"src/notes.ts registers list_company_members. The handler reads identityFromAuthInfo(ctx.http?.authInfo). If identity.role !== \"admin\" it returns toolError(\"Only company admins can list company members. Your role is \" + identity.role + \".\"), which is a normal MCP tool result with isError: true and HTTP 200. For an admin it runs SELECT userId, role FROM member WHERE organizationId = ? bound to identity.orgId and returns { members: [{ userId, role }] } with structuredContent and a short text summary.",
+    example:"A member's token calls list_company_members directly. The result has isError: true and the message names their role; no member rows are returned. An admin's call returns the company's userId/role rows, including their own admin row.",
+    failure:"Hiding a tool from the client is not authorization; a member can still call it by name. Do not return emails, sessions or tokens, and do not check a role frozen in a token at issue time. The 403 in the earlier stage is for a token whose user is not a current member; this tool denial is an isError tool result.",
+    question:"What response does a member get from list_company_members? An MCP tool result with isError: true and a message that only admins may call it; not HTTP 403.",
+    sources:[["README - 18.7 What may each person do?","https://agentfactory.panaversity.org/building-ai-workers/securing-connectors/permission-per-tool/"],["Better Auth organization plugin","https://better-auth.com/docs/plugins/organization"]]
+  },
+  {
+    why:"The final view joins the layers. Each check answers a different question; skipping one could turn a valid identity into a cross-company leak or a wrong role.",
+    flow:"In the deployed Worker: no token -> 401 + WWW-Authenticate; resource metadata names the auth server; auth-server metadata advertises CIMD and no DCR; CIMD fetches only allowlisted client metadata; /login creates or signs in a user (personal company, admin) or /sso/start -> /sso/complete signs in through a company IdP (member default); mcp() issues a resource-bound token with org_id; requireMcpAuth verifies signature, issuer, audience, expiry and azp; resolveRequestIdentity reads current membership and role from D1; note accesses use org:<orgId>:user:<userId>:note: prefixes; list_company_members enforces admin inside the handler.",
+    example:"Claude connects, signs in, creates a note and reads it. The note key includes the verified user and company; notes are scoped to that identity, so the same signed-in user sees the same notes from any connected client. A member calling the admin tool gets an isError result.",
+    failure:"This walkthrough does not contact the Worker and cannot prove it is configured correctly. The evidence is: NOTES.md live URL and screenshots from Claude and ChatGPT; our live checks of 401 and metadata on 24 Dec 2026; 64 passing Vitest tests across 9 files covering tokens, CORS, URL input escaping, CIMD, notes, resources, prompt, tenant isolation and SSO. SSO is verified by local tests, not a live enterprise IdP.",
+    question:"Can you explain each check separately: app identity, person identity, token audience, current membership, role and note scope?",
+    sources:[["Step 04 README - Learn first","README.md"],["MCP authorization","https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"],["Better Auth MCP plugin","https://better-auth.com/docs/plugins/mcp"],["Better Auth organization plugin","https://better-auth.com/docs/plugins/organization"],["Better Auth SSO plugin","https://better-auth.com/docs/plugins/sso"]]
+  }
+];
+
+const glossary = {
+  "OAuth 2.1":"A standard way for an app to get limited access with a user's approval. The client obtains a token; the MCP endpoint checks it.",
+  "Resource server":"The protected API. Here, /mcp in src/index.ts verifies access tokens through requireMcpAuth.",
+  "Authorization server":"The service that signs users in and issues tokens. Better Auth fills this role in Step 04.",
+  "401":"The request is not authenticated. In our Worker it comes with WWW-Authenticate and points to Protected Resource Metadata.",
+  "403":"The caller is authenticated but not allowed. Our /mcp returns HTTP 403 when the token's user is not a current company member; member denial on list_company_members is instead an isError tool result.",
+  "Protected Resource Metadata":"A document at /.well-known/oauth-protected-resource/mcp that names the resource and its authorization server.",
+  "Authorization Server Metadata":"Better Auth's /.well-known/oauth-authorization-server document listing authorization, token, JWKS and userinfo endpoints. Ours advertises CIMD and no registration endpoint.",
+  "Access token":"A short-lived signed credential the client sends on each request. Our token carries sub, org_id, aud = MCP_RESOURCE_URL and iss = BETTER_AUTH_URL.",
+  "Issuer":"The authorization server that created and signed the token; here BETTER_AUTH_URL.",
+  "Audience":"The resource server the token is intended for; here MCP_RESOURCE_URL. A token for another resource is rejected.",
+  "JWT":"A signed claims format. Decoding it proves nothing; the server verifies signature, issuer, audience and expiry.",
+  "JWKS":"JSON Web Key Set: the public keys Better Auth publishes at /api/auth/jwks so /mcp can verify signatures.",
+  "CIMD":"Client ID Metadata Document: the client ID is a URL to a document describing the client app. Our Worker uses the mcp-2026-07-28 CIMD profile.",
+  "CIMD allowlist":"The exact three URLs src/cimd-fetch.ts will fetch: Claude's client metadata, ChatGPT's client metadata and ChatGPT's JWKS. Anything else is refused before fetch.",
+  "DCR":"Dynamic Client Registration. It is disabled in this project: /api/auth/oauth2/register returns 403 'Client registration is disabled'.",
+  "Tenant":"A customer company. Data is scoped by company and user; /mcp resolves the company from the token and D1 membership.",
+  "Personal company":"The organization created for every new email/password user (slug personal-<userId>). Its member row gets role admin.",
+  "Active company":"The organization selected on the session (activeOrganizationId). The accessToken extension copies it into the org_id claim.",
+  "Role":"A user's role inside a company: admin or member. resolveRequestIdentity reads the current role from D1 on every request.",
+  "SSO":"Single sign-on with a company identity provider through @better-auth/sso. /sso/start and /sso/complete sign the employee in and set their company active; SSO proves identity, while the server still checks membership and roles. New SSO staff default to member.",
+  "D1":"Cloudflare's SQLite-based database binding used only for Better Auth data: users, sessions, organizations, members, JWKS, OAuth records and ssoProvider.",
+  "Workers KV":"Cloudflare's eventually consistent key-value store used only for notes, under the org/user prefix.",
+  "KV key prefix":"org:<orgId>:user:<userId>:note: built by noteKeyPrefix from verified identity and shared by note tools and note:// resources.",
+  "Tenant isolation":"Ensuring one company or user cannot read or list another's notes, even when sharing one server.",
+  "Least privilege":"Return and allow only the minimum needed: roles from current membership, member rows without emails or sessions, and admin-only list_company_members.",
+  "isError tool result":"An MCP tool result with isError: true (carried over HTTP 200) used for validation, storage and role errors inside a tool, including member denial on list_company_members.",
+  "Eventual consistency":"Workers KV may take time to show a new write in list operations; get by ID can see it sooner. A delayed list entry is not a reason to widen the scope.",
+  "SSRF":"Server-side request forgery: tricking the server into fetching an attacker-chosen URL. Our CIMD fetcher avoids this with an exact URL allowlist and refused redirects.",
+  "Authentication":"Checking who signed in. Sign-in, OAuth tokens and SSO establish identity.",
+  "Authorization":"Checking whether an authenticated identity may perform this action on this resource; role checks run in handlers.",
+  "MCP client":"The protocol component inside Claude or ChatGPT that sends MCP requests to /mcp.",
+  "Bearer token":"A credential accepted from whoever presents it; keep it secret.",
+  "Resource owner":"The person whose notes are protected and who approves the client's access."
+};
+
+const nodeChecks = {
+  "n-client": { label:"Claude / ChatGPT", items:[
+    {id:"client-no-token",stage:0,point:0,mode:"simulated",label:"Starts the first request without a token",detail:"The demo begins unauthenticated. In the deployed Worker this gets HTTP 401 and a WWW-Authenticate challenge before any tool runs."},
+    {id:"client-token",stage:4,point:3,mode:"illustrated",label:"Receives the resource-bound token",detail:"mcp() issues the token with aud = MCP_RESOURCE_URL and org_id from the session's active organization; the client stores and sends it."},
+    {id:"client-retry",stage:5,point:0,mode:"simulated",label:"Attaches the bearer token to the retry",detail:"The client sends Authorization: Bearer <token>. Requiring a valid token is still the server's job."}
+  ]},
+  "n-mcp": { label:"MCP resource server (/mcp)", items:[
+    {id:"mcp-401",stage:0,point:1,mode:"simulated",label:"requireMcpAuth returns 401 with WWW-Authenticate",detail:"Our live no-token check returned 401 and resource_metadata pointing at /.well-known/oauth-protected-resource/mcp. The animation models that response."},
+    {id:"mcp-discovery",stage:1,point:0,mode:"illustrated",label:"Publishes Protected Resource Metadata",detail:"A live GET returned resource .../mcp and authorization_servers [this Worker]; Auth Server Metadata advertises CIMD and no DCR."},
+    {id:"mcp-signature",stage:5,point:1,mode:"simulated",label:"Signature verified against JWKS",detail:"Tests reject a tampered signature before any identity or notes work."},
+    {id:"mcp-issuer",stage:5,point:1,mode:"simulated",label:"Issuer equals BETTER_AUTH_URL",detail:"A token minted by a different issuer is rejected in mcp-token tests."},
+    {id:"mcp-audience",stage:5,point:1,mode:"simulated",label:"Audience equals MCP_RESOURCE_URL",detail:"A token minted for another audience is rejected in mcp-token tests."},
+    {id:"mcp-expiry",stage:5,point:1,mode:"token",label:"Expiry check allows or rejects the request",detail:"Switch the demo to an expired token to see the expected 401; real tests reject an expired token too."},
+    {id:"mcp-identity",stage:6,point:2,mode:"illustrated",requiresToken:true,label:"Builds request identity from verified sub + org_id",detail:"resolveRequestIdentity reads D1 membership and returns { userId, orgId, role } for this request only."},
+    {id:"mcp-admin",stage:8,point:2,mode:"illustrated",requiresToken:true,label:"Enforces admin permission inside list_company_members",detail:"A member calling the tool gets isError: true with a clear message; hiding it in the UI is not the control."}
+  ]},
+  "n-auth": { label:"Better Auth authorization server", items:[
+    {id:"auth-client",stage:2,point:0,mode:"illustrated",label:"Identifies the client app through allowlisted CIMD",detail:"Only Claude's metadata, ChatGPT's metadata and ChatGPT's JWKS URLs can be fetched; redirects are refused and DCR is disabled."},
+    {id:"auth-user",stage:3,point:0,mode:"illustrated",label:"Authenticates on /login or through company SSO",detail:"/login and /consent are custom pages; /sso/start and /sso/complete handle an optional verified company IdP and set the company active for members."},
+    {id:"auth-token",stage:4,point:0,mode:"illustrated",label:"mcp() issues a resource-bound token with org_id",detail:"jwt() signs with issuer BETTER_AUTH_URL; the accessToken extension adds org_id; /api/auth/token is disabled."}
+  ]},
+  "n-d1": { label:"D1 auth database (learn-mcp-step-04-auth)", items:[
+    {id:"d1-session",stage:3,point:1,mode:"illustrated",label:"Stores users, sessions, orgs, members and OAuth data",detail:"Better Auth tables come from migration 0001; ssoProvider comes from 0002. Notes are never stored here."},
+    {id:"d1-company",stage:3,point:1,mode:"illustrated",label:"Creates a personal company with role admin",detail:"user.create.after creates Personal Company and member role admin; a session hook sets activeOrganizationId. SSO new staff default to member."},
+    {id:"d1-membership",stage:6,point:1,mode:"illustrated",requiresToken:true,label:"Re-checks current membership and role on every request",detail:"resolveRequestIdentity queries member by organizationId and userId; a missing row becomes HTTP 403 before tools run."}
+  ]},
+  "n-kv": { label:"Workers KV notes (learn-mcp-step-04-notes)", items:[
+    {id:"kv-key",stage:7,point:1,mode:"illustrated",requiresToken:true,label:"Builds note keys from verified company and user IDs",detail:"noteKeyPrefix(identity) returns org:<orgId>:user:<userId>:note: - never a tool argument."},
+    {id:"kv-scope",stage:7,point:1,mode:"illustrated",requiresToken:true,label:"Same prefix for list, get, create, delete and note:// resources",detail:"The resource template lists and reads under the same prefix with cacheScope: private; summarize_notes only directs the model to scoped tools."},
+    {id:"kv-legacy",stage:7,point:1,mode:"illustrated",requiresToken:true,label:"Leaves no reachable unscoped notes path",detail:"notes.ts and resources.ts share noteKeyPrefix; the repo has no legacy note:<id> key path."}
+  ]}
+};
+
+let index = 0;
+let playing = false;
+let narrationComplete = false;
+let tokenIssued = false;
+let tokenValid = true;
+let requestSucceeded = false;
+let requestRejected = false;
+let renderVersion = 0;
+let autoplayTimer = null;
+let unlockedThrough = 0;
+const visitedStages = new Set();
+const checkpointStates = new Map();
+const navigationEl = document.getElementById("stage-navigation");
+const flowState = document.getElementById("flow-state");
+
+stages.forEach((stage, idx) => {
+  const button = document.createElement("button");
+  const number = document.createElement("span");
+  const name = document.createElement("span");
+  button.type = "button";
+  button.className = "stage-chip";
+  button.dataset.stage = String(idx);
+  button.setAttribute("aria-label", "Stage " + (idx + 1) + ": " + stage.title);
+  number.className = "stage-number";
+  number.textContent = String(idx + 1).padStart(2, "0");
+  name.className = "stage-name";
+  name.textContent = stage.nav;
+  button.append(number, name);
+  button.addEventListener("click", () => goTo(idx));
+  navigationEl.appendChild(button);
+});
+
+const glossaryEl = document.getElementById("gloss");
+Object.entries(glossary).forEach(([term, meaning]) => {
+  const row = document.createElement("div");
+  const name = document.createElement("b");
+  const description = document.createElement("span");
+  name.textContent = term;
+  description.textContent = meaning;
+  row.append(name, description);
+  glossaryEl.appendChild(row);
+});
+
+const checklist = document.getElementById("checklist");
+const checklistTitle = document.getElementById("ck-title");
+const checklistWho = document.getElementById("ck-who");
+const checklistItems = document.getElementById("ck-items");
+const deepEl = document.getElementById("step-deep");
+
+function renderDeepDive(stageIndex) {
+  const info = deepDive[stageIndex];
+  deepEl.replaceChildren();
+  const sections = [
+    ["Why this layer exists", info.why],
+    ["What is happening", info.flow],
+    ["Concrete example", info.example],
+    ["What can go wrong", info.failure],
+    ["Check your understanding", info.question]
+  ];
+  sections.forEach(([heading, text]) => {
+    const h = document.createElement("h3");
+    const p = document.createElement("p");
+    h.textContent = heading;
+    p.textContent = text;
+    deepEl.append(h, p);
+  });
+  const sourceHeading = document.createElement("h3");
+  const sourceList = document.createElement("ul");
+  sourceHeading.textContent = "Read the source";
+  info.sources.forEach(([label, href]) => {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.textContent = label;
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    li.appendChild(a);
+    sourceList.appendChild(li);
+  });
+  deepEl.append(sourceHeading, sourceList);
+}
+
+function itemState(item) {
+  const recorded = checkpointStates.get(item.id);
+  if (recorded) return recorded;
+  if (requestRejected && item.requiresToken) return "not-reached";
+  if (item.stage < index) return "not-reached";
+  return "up-next";
+}
+
+function updateChecklist() {
+  const openedNode = checklist.dataset.node;
+  if (openedNode) openChecklist(openedNode, false);
+  stages.forEach((_, idx) => {
+    const button = navigationEl.querySelector('[data-stage="' + idx + '"]');
+    if (!button) return;
+    button.classList.toggle("current", idx === index);
+    button.classList.toggle("visited", visitedStages.has(idx));
+    button.disabled = idx > unlockedThrough || (requestRejected && idx > 5);
+    if (idx === index) button.setAttribute("aria-current", "step");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function openChecklist(id, scrollIntoView) {
+  const data = nodeChecks[id];
+  if (!data) return;
+  checklist.dataset.node = id;
+  checklistTitle.textContent = data.label;
+  checklistWho.textContent = "Route state only · this demo does not contact live services";
+  const expandedIds = new Set(Array.from(checklistItems.querySelectorAll("details[open]"), row => row.dataset.checkpoint));
+  checklistItems.replaceChildren();
+  data.items.forEach(item => {
+    const state = itemState(item);
+    const detail = document.createElement("p");
+    const row = document.createElement("details");
+    const summary = document.createElement("summary");
+    const mark = document.createElement("span");
+    const label = document.createElement("span");
+    const status = document.createElement("span");
+    row.className = "chk";
+    row.dataset.state = state;
+    row.dataset.checkpoint = item.id;
+    row.open = expandedIds.has(item.id);
+    mark.className = "mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = state === "simulated-pass" ? "✓" : state === "illustrated" ? "◇" : state === "expected-denial" ? "!" : state === "not-reached" ? "—" : state === "checking" || state === "up-next" ? "…" : state === "current" ? "→" : "?";
+    label.className = "checkpoint-label";
+    label.textContent = item.label;
+    status.className = "status";
+    status.textContent = state === "simulated-pass" ? "simulated pass" : state === "illustrated" ? "illustrated" : state === "expected-denial" ? "expected 401 · stopped" : state === "not-reached" ? "not reached" : state === "checking" ? "checking…" : state === "current" ? "at system" : "up next";
+    detail.textContent = item.detail;
+    summary.append(mark, label, status);
+    row.append(summary, detail);
+    checklistItems.appendChild(row);
+  });
+  checklist.classList.add("open");
+  if (scrollIntoView) checklist.scrollIntoView({behavior:reducedMotion ? "auto" : "smooth",block:"nearest"});
+}
+
+nodeIds.forEach(id => {
+  const element = document.getElementById(id);
+  element.setAttribute("tabindex", "0");
+  element.setAttribute("role", "button");
+  element.setAttribute("aria-label", "Open checkpoints for " + nodeChecks[id].label);
+  element.setAttribute("aria-controls", "checklist");
+  element.addEventListener("click", () => openChecklist(id, true));
+  element.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openChecklist(id, true);
+    }
+  });
+});
+
+document.getElementById("closeck").addEventListener("click", () => {
+  checklist.classList.remove("open");
+  delete checklist.dataset.node;
+});
+
+function wait(ms) {
+  return new Promise(resolve => window.setTimeout(resolve, ms));
+}
+
+async function narrate(element, text, version) {
+  element.textContent = "";
+  const words = text.split(/\s+/);
+  for (let word = 0; word < words.length; word++) {
+    if (version !== renderVersion) return false;
+    element.textContent += (word === 0 ? "" : " ") + words[word];
+    if (!reducedMotion && word < words.length - 1) await wait(24);
+  }
+  return version === renderVersion;
+}
+
+function nodeAtPoint(x, y) {
+  const bounds = {
+    "n-client": [40, 20, 180, 70],
+    "n-mcp": [40, 150, 190, 210],
+    "n-auth": [330, 60, 490, 110],
+    "n-d1": [360, 160, 470, 215],
+    "n-kv": [330, 270, 480, 325]
+  };
+  return nodeIds.find(id => {
+    const [left, top, right, bottom] = bounds[id];
+    return x >= left && x <= right && y >= top && y <= bottom;
+  }) || null;
+}
+
+function arriveAt(x, y, stageIndex, pointIndex, version) {
+  const nodeId = nodeAtPoint(x, y);
+  if (!nodeId) return Promise.resolve(true);
+  if (nodeId !== activeNodeId || !checklist.classList.contains("open")) {
+    activeNodeId = nodeId;
+    openChecklist(nodeId, false);
+  }
+  const matching = nodeChecks[nodeId].items.filter(item => item.stage === stageIndex && item.point === pointIndex);
+  return runNodeCheckpoints(matching, version);
+}
+
+async function runNodeCheckpoints(items, version) {
+  for (const item of items) {
+    if (version !== renderVersion) return false;
+    checkpointStates.set(item.id, "current");
+    updateChecklist();
+    await wait(reducedMotion ? 0 : 180);
+    if (version !== renderVersion) return false;
+    checkpointStates.set(item.id, "checking");
+    updateChecklist();
+    await wait(reducedMotion ? 0 : 280);
+    if (version !== renderVersion) return false;
+    if (item.mode === "token") {
+      if (!tokenValid) {
+        checkpointStates.set(item.id, "expected-denial");
+        requestRejected = true;
+      } else {
+        checkpointStates.set(item.id, "simulated-pass");
+      }
+    } else {
+      checkpointStates.set(item.id, item.mode === "simulated" ? "simulated-pass" : "illustrated");
+    }
+    updateChecklist();
+    updateControls();
+    if (requestRejected) return false;
+  }
+  return true;
+}
+
+async function animatePacket(path, version, stageIndex) {
+  packet.style.transition = "none";
+  packet.classList.remove("go");
+  packet.setAttribute("cx", path[0][0]);
+  packet.setAttribute("cy", path[0][1]);
+  packet.classList.add("go");
+  if (!await arriveAt(path[0][0], path[0][1], stageIndex, 0, version)) return false;
+  if (version !== renderVersion || path.length < 2) return version === renderVersion;
+  const duration = Math.max(380, 1500 / (path.length - 1));
+  packet.classList.add("go");
+  for (let pointIndex = 1; pointIndex < path.length; pointIndex++) {
+    if (version !== renderVersion || requestRejected) return false;
+    const [x, y] = path[pointIndex];
+    if (reducedMotion) {
+      packet.style.transition = "none";
+    } else {
+      packet.style.transition = "cx " + duration + "ms linear, cy " + duration + "ms linear";
+    }
+    packet.setAttribute("cx", x);
+    packet.setAttribute("cy", y);
+    await wait(reducedMotion ? 0 : duration);
+    if (version !== renderVersion) return false;
+    if (!await arriveAt(x, y, stageIndex, pointIndex, version)) return false;
+  }
+  return version === renderVersion;
+}
+
+function updateControls() {
+  prevButton.disabled = index === 0;
+  nextButton.disabled = index === stages.length - 1 || !narrationComplete || requestRejected || index + 1 > unlockedThrough;
+  playButton.disabled = index === stages.length - 1 || requestRejected;
+  playButton.textContent = playing ? "■ Stop auto-play" : "▶ Play route";
+  tokenToggle.disabled = !tokenIssued;
+  tokenToggle.textContent = !tokenIssued ? "Token not issued yet" : tokenValid ? "Use expired token (demo)" : "Restore valid token (demo)";
+  tokenToggle.title = "Switch the walkthrough scenario; this does not change a real token.";
+  flowStateText.textContent = requestRejected
+    ? "EXPECTED DENIAL · expired demo token · request stopped before identity or data"
+    : requestSucceeded
+      ? "VALID DEMO SCENARIO · token checks passed in the model · continue to membership"
+      : tokenIssued && !tokenValid
+        ? "EXPIRED DEMO SCENARIO · retry stops at token expiry"
+        : tokenIssued
+          ? "VALID DEMO TOKEN · simulated only · no live service is checked"
+          : "NO TOKEN YET · narrated request simulation · no live service is checked";
+  flowState.dataset.state = requestRejected ? "denied" : requestSucceeded ? "passed" : "simulation";
+}
+
+function clearCheckpointsFrom(firstStage) {
+  Object.values(nodeChecks).forEach(group => {
+    group.items.forEach(item => {
+      if (item.stage >= firstStage) checkpointStates.delete(item.id);
+    });
+  });
+}
+
+async function render() {
+  window.clearTimeout(autoplayTimer);
+  const version = ++renderVersion;
+  narrationComplete = false;
+  if (index === 5) {
+    clearCheckpointsFrom(5);
+    requestSucceeded = false;
+    requestRejected = false;
+  }
+  const stage = stages[index];
+  renderDeepDive(index);
+  const expiredTokenAttempt = index === 5 && tokenIssued && !tokenValid;
+  const body = expiredTokenAttempt
+    ? "The client sends its expired token. requireMcpAuth rejects it with 401 after checking expiry. This request stops here: resolveRequestIdentity, role checks and note storage are not reached."
+    : stage.body;
+  const pitfall = expiredTokenAttempt
+    ? "This is the expected secure outcome, not an application failure: reject the expired token, then restore the demo token and retry to see the successful path. The simulation does not contact a real server."
+    : stage.pitfall;
+
+  nodeIds.forEach(id => document.getElementById(id).classList.toggle("active", stage.nodes.includes(id)));
+  edgeIds.forEach(id => document.getElementById(id).classList.toggle("active", stage.edges.includes(id)));
+  document.getElementById("step-tag").textContent = "STAGE " + (index + 1) + " / " + stages.length + (expiredTokenAttempt ? " · EXPECTED 401" : "");
+  document.getElementById("step-title").textContent = expiredTokenAttempt ? "The expired token is rejected" : stage.title;
+  document.getElementById("step-title").setAttribute("aria-live", "polite");
+  const termsEl = document.getElementById("step-terms");
+  termsEl.replaceChildren();
+  stage.terms.forEach(term => {
+    const chip = document.createElement("span");
+    chip.className = "term";
+    chip.textContent = term;
+    termsEl.appendChild(chip);
+  });
+
+  updateControls();
+  updateChecklist();
+  const complete = await narrate(bodyEl, body, version);
+  if (!complete || version !== renderVersion) return;
+
+  const warningComplete = await narrate(pitfallEl, pitfall, version);
+  if (!warningComplete || version !== renderVersion) return;
+
+  const pathComplete = await animatePacket(stage.path, version, index);
+  if (version !== renderVersion || (!pathComplete && !requestRejected)) return;
+
+  narrationComplete = true;
+  visitedStages.add(index);
+  if (!requestRejected) unlockedThrough = Math.max(unlockedThrough, index + 1);
+  if (index === 4 && !tokenIssued) {
+    tokenIssued = true;
+    tokenValid = true;
+  }
+  if (index === 5 && tokenValid && !requestRejected) requestSucceeded = true;
+  updateControls();
+  updateChecklist();
+
+  if (playing && index < stages.length - 1 && !requestRejected) {
+    autoplayTimer = window.setTimeout(() => {
+      if (version !== renderVersion) return;
+      index += 1;
+      render();
+    }, 2600);
+  } else if (index === stages.length - 1 || requestRejected) {
+    playing = false;
+    updateControls();
+  }
+}
+
+function stopPlayback() {
+  window.clearTimeout(autoplayTimer);
+  playing = false;
+  updateControls();
+}
+
+function goTo(nextIndex) {
+  if (nextIndex < 0 || nextIndex >= stages.length) return;
+  if (nextIndex > unlockedThrough || (requestRejected && nextIndex > 5)) return;
+  stopPlayback();
+  index = nextIndex;
+  render();
+}
+
+prevButton.addEventListener("click", () => goTo(index - 1));
+nextButton.addEventListener("click", () => goTo(index + 1));
+playButton.addEventListener("click", () => {
+  if (playing) {
+    stopPlayback();
+    return;
+  }
+  if (index >= stages.length - 1 || requestRejected) return;
+  playing = true;
+  if (narrationComplete) {
+    autoplayTimer = window.setTimeout(() => {
+      if (index >= stages.length - 1 || requestRejected) {
+        playing = false;
+        updateControls();
+        return;
+      }
+      index += 1;
+      render();
+    }, 700);
+  } else {
+    render();
+  }
+});
+tokenToggle.addEventListener("click", () => {
+  if (!tokenIssued) return;
+  tokenValid = !tokenValid;
+  requestSucceeded = false;
+  requestRejected = false;
+  playing = false;
+  window.clearTimeout(autoplayTimer);
+  index = 5;
+  clearCheckpointsFrom(5);
+  render();
+});
+document.addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === "ArrowRight" && !nextButton.disabled) nextButton.click();
+  if (event.key === "ArrowLeft" && !prevButton.disabled) prevButton.click();
+});
+
+playing = false;
+</script>
+
+<script>
+const historySteps=[
+{n:1,title:'Step 01 · Hello World',subtitle:'Prove a remote MCP server can answer through Claude and ChatGPT.',proof:'Built greet and get_time on a Cloudflare Worker at /mcp. NOTES records local Inspector checks, deployment, and successful calls from Claude Desktop and ChatGPT.',nodes:['AI client','Cloudflare Worker','/mcp tools','Inspector','Claude + ChatGPT'],stages:[['The client needs a reachable server','A remote MCP endpoint lets a hosted AI app connect over HTTPS. A local stdio server only runs on one machine.','Use Streamable HTTP at /mcp; this is the path the clients can reach.'],['The Worker hosts the MCP handler','Cloudflare runs the TypeScript Worker. The stateless createMcpHandler serves MCP requests.','Create the handler once, but create a fresh MCP server in the request factory. Never keep request identity or state in module memory.'],['Tools describe actions the model may call','greet takes a name; get_time optionally takes an IANA timezone. Tool names, descriptions, and schemas guide selection.','Tight input schemas make invalid calls fail clearly; the model still chooses when to call a tool.'],['Inspect locally before deploying','MCP Inspector connects to the local /mcp endpoint, lists tools, and lets you call them directly.','Test the server separately from client setup to locate connection problems.'],['Deploy and connect each client','The Worker receives a public workers.dev URL. Claude and ChatGPT connect to that remote endpoint.','A successful Inspector call proves server behavior; a client screenshot proves the separate connector path.']]},
+{n:2,title:'Step 02 · Designing Good Tools',subtitle:'Turn the minimal server into reliable account-note actions.',proof:'NOTES reports list/read/create/delete tests in ChatGPT and eight passing tests at that point. It also says a schema warning fix still needed deployment; the screenshot alone does not prove that later deployment.',nodes:['User intent','Tool names + schemas','MCP server','Workers KV','Structured result'],stages:[['Design tools around user intent','Stockroom needs notes for sales reps. Separate tools map clearly to list, read, create, and delete tasks.','Names and first words act like search keys: vague names can keep a tool from being selected.'],['Descriptions guide model choice','The model reads the tool description to decide what it does and when to use it.','Describe when to use a tool and its limits; don’t rely on a generic server instruction to compensate.'],['Schemas constrain inputs','Required fields, enums, and length limits reduce malformed or ambiguous calls.','Validation is a boundary, not authorization. Reject bad input with a useful recoverable error.'],['Return structured and readable output','Structured content helps software consume results; a short text summary helps a person understand them.','Keep the two representations consistent and explicit, including empty or nullable results.'],['Mark side effects and persist notes','Read-only hints differ from create/delete side effects. KV keeps notes across requests and Worker instances.','Never store durable data in Worker memory. KV is eventually consistent, so it may take time for distant regions to see a write.']]},
+{n:3,title:'Step 03 · Resources and Prompts',subtitle:'Add the other MCP primitives while keeping the same notes tools and store.',proof:'NOTES confirms Inspector resource reads and prompt retrieval. Claude evidence shows create/list/read/summary; ChatGPT evidence only shows create/list. Client UI resource attachment and prompt selection, and delivery of list-changed notifications, were not confirmed.',nodes:['Tools · act','Resources · context','Prompts · start task','MCP host/client','Notes in KV'],stages:[['Keep tools for actions','list_notes, get_note, create_note, and delete_note remain the actions over the shared notes data.','The model chooses tools; mutations need clear side-effect hints and user-visible consent.'],['Expose notes as read-only resources','Each note has a note://{id} URI; the resource template describes the family of note addresses.','A resource supplies data, not an instruction. The host or user chooses which resource to attach.'],['Offer a reusable prompt','summarize_notes accepts an optional tag hint and returns a prepared message for a notes summary.','The server returns the prompt instructions; the model performs the summary and must not invent facts.'],['Notify clients when available lists change','After create/delete, the server can send a list-changed notification to a connected listener.','A notification only reaches a client with an open listening stream; the recorded evidence did not confirm receipt.'],['Choose the primitive by who controls it','Tools let the model act; resources let the app/user choose context; prompts let the user start a task.','Inspector confirmed resource read and prompt retrieval. Client-specific controls vary; don’t treat one client screenshot as proof of another.']]}
+];
+const cardHost=document.getElementById('history-cards');
+function drawHistoryCard(step){const sec=document.createElement('section');sec.className='history-card';sec.id='step-card-'+step.n;sec.hidden=true;sec.innerHTML='<p class="eyebrow">THE BUILD, STEP BY STEP</p><h1>'+step.title+'</h1><p class="lede">'+step.subtitle+'</p><div class="history-grid"><div><div class="history-diagram"><svg viewBox="0 0 600 150" role="img" aria-label="Step '+step.n+' system flow"><path class="history-line" d="M70 70 H530"/><circle class="history-dot" id="hist-dot-'+step.n+'" cx="70" cy="70" r="8"/><g id="hist-nodes-'+step.n+'"></g></svg></div><div class="history-controls"><button type="button" class="hist-prev">← Previous part</button><span class="history-progress"></span><button type="button" class="hist-next">Next part →</button></div></div><article class="history-copy"><p class="eyebrow">PATTERN</p><h2></h2><p class="hist-body"></p><section class="history-watch"><p class="eyebrow">WATCH FOR</p><p class="hist-watch-text"></p></section></article></div><div class="history-proof"><b>What the notes prove:</b> '+step.proof+'</div></section>';cardHost.appendChild(sec);const g=sec.querySelector('g');step.nodes.forEach((name,i)=>{const x=70+i*(460/(step.nodes.length-1));g.insertAdjacentHTML('beforeend','<rect class="history-node" x="'+(x-48)+'" y="48" width="96" height="44" rx="9"/><text x="'+x+'" y="74" text-anchor="middle" font-size="10" fill="var(--ink)">'+name+'</text>')});let ix=0;const show=()=>{const s=step.stages[ix];sec.querySelector('h2').textContent=s[0];sec.querySelector('.hist-body').textContent='';sec.querySelector('.hist-watch-text').textContent='';let dot=sec.querySelector('circle');dot.style.transition='none';dot.setAttribute('cx',70+ix*(460/(step.nodes.length-1)));sec.querySelector('.history-progress').textContent='PART '+(ix+1)+' / '+step.stages.length;sec.querySelector('.hist-prev').disabled=ix===0;sec.querySelector('.hist-next').disabled=ix===step.stages.length-1;const stream=(el,t,done)=>{const w=t.split(/\s+/);let k=0;const tick=()=>{if(k<w.length){el.textContent+=(k?' ':'')+w[k++];setTimeout(tick,18)}else done()};tick()};stream(sec.querySelector('.hist-body'),s[1],()=>stream(sec.querySelector('.hist-watch-text'),s[2],()=>{dot.style.transition='cx 550ms ease';dot.setAttribute('cx',70+ix*(460/(step.nodes.length-1)))}))};sec.querySelector('.hist-prev').onclick=()=>{if(ix){ix--;show()}};sec.querySelector('.hist-next').onclick=()=>{if(ix<step.stages.length-1){ix++;show()}};show()}
+historySteps.forEach(drawHistoryCard);
+let shownStep=4;let step4Started=false;const cards=[...historySteps.map(x=>document.getElementById('step-card-'+x.n)),document.getElementById('step-card-4')];const renderStep=()=>{cards.forEach((c,i)=>c.hidden=i!==shownStep-1);document.getElementById('step-current').textContent='STEP '+String(shownStep).padStart(2,'0')+' / 04';document.getElementById('step-prev').disabled=shownStep===1;document.getElementById('step-next').disabled=shownStep===4;if(shownStep===4&&!step4Started){step4Started=true;render()}};document.getElementById('step-prev').onclick=()=>{shownStep=Math.max(1,shownStep-1);renderStep()};document.getElementById('step-next').onclick=()=>{shownStep=Math.min(4,shownStep+1);renderStep()};renderStep();
+</script>
+</body>
+</html>
