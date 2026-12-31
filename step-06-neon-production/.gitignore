@@ -1,0 +1,13 @@
+.neon
+node_modules/
+
+# Local-only secrets and environment files: never commit these.
+.cloudflare-secrets.toml
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+!.env.example
+# Hyperdrive create request while the password placeholder is being replaced.
+hyperdrive.json

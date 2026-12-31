@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "isolatedModules": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/**/*",
+    "auth.ts",
+    "db/**/*",
+    "scripts/**/*",
+    "test/test-env.ts",
+    "test/provided-context.d.ts",
+    "test/constants.ts",
+    "test/global-setup.ts",
+    "test/db.test.ts",
+    "test/connector-role.test.ts",
+    "test/db-migrate.test.ts",
+    "test/db-seed.test.ts",
+    "test/sales-schema.test.ts",
+    "test/staging-flat-sales.test.ts",
+    "test/branch-guard.test.ts",
+    "vitest.config.ts",
+    ".cloudflare/types/**/*"
+  ]
+}
